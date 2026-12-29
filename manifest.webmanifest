@@ -1,0 +1,10 @@
+{
+  "name": "Little Owl Phonics — British English",
+  "short_name": "Phonics UK",
+  "description": "Simple iPad phonics learning app with British accent pronunciation, 10 illustrated words per sound, quizzes, and a learning checklist.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#FDFBF7",
+  "theme_color": "#FDFBF7",
+  "orientation": "any"
+}
