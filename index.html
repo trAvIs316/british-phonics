@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0, user-scalable=no">
-  <meta name="description" content="A simple, joyful British English phonics learning app designed for children on iPad — with 44 sounds, 10 illustrated words per sound, quizzes, and a learning checklist.">
+  <meta name="description" content="A simple, joyful British English phonics learning app designed for children on iPad — with 44 sounds, 10 illustrated words per sound, picture and text-only listening quizzes, adjustable speed, and a learning checklist.">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Phonics UK">
@@ -61,24 +61,53 @@
       </nav>
 
       <div class="header-controls">
-        <button type="button" class="audio-pill" id="btn-speed-toggle" title="Toggle speech speed">
+        <label class="audio-pill speed-pill is-slow" for="header-speed-select" title="Choose speech speed">
           <span id="speed-icon" aria-hidden="true">🐢</span>
-          <span id="speed-label">Slow</span>
-        </button>
-        <button type="button" class="audio-pill voice-pill" id="btn-voice-settings" title="British voice settings">
+          <select id="header-speed-select" class="header-speed-select" aria-label="Speech speed">
+            <option value="0.5">0.5x</option>
+            <option value="0.65" selected>0.65x</option>
+            <option value="0.8">0.8x</option>
+            <option value="0.95">1.0x</option>
+          </select>
+        </label>
+        <button type="button" class="audio-pill voice-pill" id="btn-voice-settings" title="British female voice & speed settings">
           <span aria-hidden="true">🇬🇧</span>
-          <span id="voice-badge-label">UK Voice</span>
+          <span id="voice-badge-label">UK Female</span>
         </button>
       </div>
     </header>
 
-    <!-- Voice Settings Drawer / Popover -->
-    <section class="voice-drawer" id="voice-drawer" hidden aria-label="British Voice Settings">
+    <!-- Voice & Speed Settings Drawer / Popover -->
+    <section class="voice-drawer" id="voice-drawer" hidden aria-label="British Voice and Speed Settings">
       <div class="voice-drawer-inner">
         <div class="voice-drawer-row">
-          <label for="voice-select" class="voice-label">British Accent Voice</label>
+          <label class="voice-label">Speech Speed (<strong id="speed-readout">0.65x</strong>)</label>
+          <div class="speed-controls-group">
+            <div class="segmented-control" role="group" aria-label="Speech speed presets">
+              <button type="button" class="seg-btn" data-speed-preset="0.5">🐢 0.5x Very Slow</button>
+              <button type="button" class="seg-btn is-active" data-speed-preset="0.65">🐢 0.65x Slow</button>
+              <button type="button" class="seg-btn" data-speed-preset="0.8">🚶 0.8x Medium</button>
+              <button type="button" class="seg-btn" data-speed-preset="0.95">🐇 1.0x Normal</button>
+            </div>
+            <div class="speed-slider-row">
+              <span class="slider-end">Slower</span>
+              <input type="range" id="speed-slider" min="0.45" max="1.10" step="0.05" value="0.65" aria-label="Fine tune speech speed">
+              <span class="slider-end">Faster</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="voice-drawer-row">
+          <div class="voice-label-col">
+            <label for="voice-select" class="voice-label">British Female Voice</label>
+            <label class="mini-switch">
+              <input type="checkbox" id="toggle-female-only" checked>
+              <span>Female voices only</span>
+            </label>
+          </div>
           <select id="voice-select" class="voice-select"></select>
         </div>
+
         <div class="voice-drawer-row">
           <label class="voice-label">When tapping a sound tile</label>
           <div class="segmented-control" role="group" aria-label="Tap sound behaviour">
@@ -86,11 +115,12 @@
             <button type="button" class="seg-btn" id="mode-sound-only" data-tap-mode="sound-only">Sound Only</button>
           </div>
         </div>
+
         <div class="voice-drawer-actions">
-          <button type="button" class="btn btn-soft" id="btn-test-voice">🔊 Test Voice</button>
+          <button type="button" class="btn btn-soft" id="btn-test-voice">🔊 Test Voice &amp; Speed</button>
           <button type="button" class="btn btn-primary" id="btn-close-voice">Done</button>
         </div>
-        <p class="voice-tip" id="voice-tip-text">Tip: On iPad, Settings → Accessibility → Spoken Content → Voices → English (UK) lets you download extra clear voices like Serena or Daniel.</p>
+        <p class="voice-tip" id="voice-tip-text">Tip: For the clearest British female voice on iPad, open <strong>Settings → Accessibility → Spoken Content → Voices → English (UK)</strong> and download <strong>Serena (Enhanced)</strong>, <strong>Kate (Enhanced)</strong>, or <strong>Martha</strong>.</p>
       </div>
     </section>
 
@@ -101,7 +131,7 @@
         <div class="view-banner">
           <div>
             <h2 id="sounds-heading" class="section-heading">Tap any sound to hear it</h2>
-            <p class="section-lead">Listen in a clear British accent, then tap <strong>Practice 10 Words</strong> to quiz any sound.</p>
+            <p class="section-lead">Listen in a clear British female accent, then tap <strong>Practice 10 Words</strong> to quiz any sound.</p>
           </div>
           <div class="group-filters" role="tablist" aria-label="Sound categories">
             <button type="button" class="filter-chip is-active" data-group="all">All (44)</button>
@@ -159,10 +189,13 @@
               📖 10 Words
             </button>
             <button type="button" class="mode-pill" id="subtab-read-quiz" data-lesson-mode="read-quiz">
-              🗣️ Say &amp; Check Quiz
+              🗣️ Say &amp; Check
             </button>
             <button type="button" class="mode-pill" id="subtab-listen-quiz" data-lesson-mode="listen-quiz">
-              👂 Listen &amp; Tap Quiz
+              👂 Listen (Pictures)
+            </button>
+            <button type="button" class="mode-pill mode-pill-hard" id="subtab-word-listen-quiz" data-lesson-mode="word-listen-quiz">
+              📝 Words Only <span class="hard-chip">Hard</span>
             </button>
           </div>
 
@@ -242,7 +275,7 @@
           </div>
         </div>
 
-        <!-- SUB-MODE C: LISTEN & TAP QUIZ (Independent iPad picture+word quiz) -->
+        <!-- SUB-MODE C: LISTEN & TAP QUIZ (Pictures + Words) -->
         <div class="lesson-panel" id="panel-listen-quiz" hidden>
           <div class="quiz-stage">
             <div class="quiz-progress-row">
@@ -257,16 +290,55 @@
             </div>
 
             <div class="listen-prompt-box" id="listen-prompt-box">
-              <button type="button" class="btn btn-audio-xl" id="btn-listen-replay">
-                <span class="audio-pulse" aria-hidden="true">🔊</span>
-                <span>Tap to Listen</span>
-              </button>
+              <div class="listen-audio-buttons">
+                <button type="button" class="btn btn-audio-xl" id="btn-listen-replay">
+                  <span class="audio-pulse" aria-hidden="true">🔊</span>
+                  <span>Tap to Listen</span>
+                </button>
+                <button type="button" class="btn btn-soft" id="btn-listen-slower">
+                  🐢 Slower
+                </button>
+              </div>
               <p class="listen-feedback" id="listen-feedback">Listen carefully and tap the matching picture!</p>
             </div>
 
             <div class="listen-choices-grid" id="listen-choices-grid"></div>
 
             <div class="quiz-complete-card" id="listen-quiz-complete" hidden></div>
+          </div>
+        </div>
+
+        <!-- SUB-MODE D: WORDS ONLY LISTENING QUIZ (HARD — NO PICTURES, ENGLISH TEXT ONLY) -->
+        <div class="lesson-panel" id="panel-word-listen-quiz" hidden>
+          <div class="quiz-stage quiz-stage-hard">
+            <div class="quiz-progress-row">
+              <div class="quiz-dots" id="word-listen-dots" aria-label="Words-only quiz progress"></div>
+              <div class="quiz-right-meta">
+                <span class="hard-mode-badge">Challenge · Text Only</span>
+                <label class="mini-switch">
+                  <input type="checkbox" id="toggle-hide-highlight">
+                  <span>Hide sound highlight</span>
+                </label>
+                <span class="quiz-counter" id="word-listen-counter">Word 1 of 10</span>
+              </div>
+            </div>
+
+            <div class="listen-prompt-box" id="word-listen-prompt-box">
+              <div class="listen-audio-buttons">
+                <button type="button" class="btn btn-audio-xl" id="btn-word-listen-replay">
+                  <span class="audio-pulse" aria-hidden="true">🔊</span>
+                  <span>Tap to Listen</span>
+                </button>
+                <button type="button" class="btn btn-soft" id="btn-word-listen-slower">
+                  🐢 Hear Slower
+                </button>
+              </div>
+              <p class="listen-feedback" id="word-listen-feedback">No pictures! Listen carefully and tap the matching English word.</p>
+            </div>
+
+            <div class="word-only-choices-grid" id="word-listen-choices-grid"></div>
+
+            <div class="quiz-complete-card" id="word-listen-complete" hidden></div>
           </div>
         </div>
       </section>
@@ -292,14 +364,20 @@
           </div>
         </div>
 
-        <!-- Review Test Modal / Inline Stage -->
+        <!-- Review Test Panel -->
         <div class="review-test-panel" id="review-test-panel" hidden>
           <div class="review-test-header">
             <div>
               <h3>🌟 Parent Review Test — Learnt Sounds</h3>
               <p id="review-test-subtitle">Mixed words from the sounds she has learnt</p>
             </div>
-            <button type="button" class="btn btn-soft btn-sm" id="btn-close-review">End Review</button>
+            <div class="review-header-controls">
+              <label class="mini-switch">
+                <input type="checkbox" id="toggle-review-text-only">
+                <span>Text only (no pictures)</span>
+              </label>
+              <button type="button" class="btn btn-soft btn-sm" id="btn-close-review">End Review</button>
+            </div>
           </div>
           <div class="quiz-progress-row">
             <div class="quiz-dots" id="review-dots"></div>

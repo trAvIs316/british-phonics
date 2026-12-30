@@ -1,44 +1,149 @@
 /**
- * British English (en-GB) Speech Engine & Gentle Audio Feedback
- * Tuned for iPad Safari Web Speech API reliability.
+ * British English (en-GB) Female Speech Engine & Gentle Audio Feedback
+ * Prioritises British female voices (Serena, Kate, Martha, Stephanie, Google UK Female, etc.)
+ * and provides smooth multi-speed playback tuned for iPad Safari.
  */
 
-const PREFERRED_UK_VOICES = [
+const PREFERRED_UK_FEMALE_VOICES = [
+  'Serena (Premium)',
   'Serena (Enhanced)',
-  'Daniel (Enhanced)',
-  'Martha (Enhanced)',
-  'Arthur (Enhanced)',
   'Serena',
-  'Daniel',
-  'Martha',
-  'Arthur',
+  'Kate (Premium)',
+  'Kate (Enhanced)',
   'Kate',
-  'Oliver',
+  'Martha (Premium)',
+  'Martha (Enhanced)',
+  'Martha',
+  'Stephanie (Premium)',
+  'Stephanie (Enhanced)',
   'Stephanie',
   'Google UK English Female',
-  'Google UK English Male',
-  'Microsoft Libby Online',
-  'Microsoft Sonia Online',
-  'Microsoft Ryan Online',
+  'Microsoft Sonia',
+  'Microsoft Libby',
+  'Microsoft Maisie',
+  'Microsoft Abbi',
+  'Microsoft Bella',
+  'Microsoft Hollie',
+  'Microsoft Olivia',
+  'Fiona',
+  'Sandy',
+  'Shelley',
+  'Flo',
+];
+
+const KNOWN_MALE_VOICES = [
+  'daniel',
+  'arthur',
+  'oliver',
+  'malcolm',
+  'gordon',
+  'george',
+  'ryan',
+  'alfie',
+  'elliot',
+  'ethan',
+  'noah',
+  'thomas',
+  'eddy',
+  'reed',
+  'rocko',
+  'grandpa',
+  'jamie',
+  'aaron',
+  'fred',
+  'albert',
+  'ralph',
+  'junior',
+  'martin',
+  'male',
+];
+
+const KNOWN_FEMALE_KEYWORDS = [
+  'serena',
+  'kate',
+  'martha',
+  'stephanie',
+  'fiona',
+  'sonia',
+  'libby',
+  'maisie',
+  'abbi',
+  'bella',
+  'hollie',
+  'olivia',
+  'sandy',
+  'shelley',
+  'flo',
+  'karen',
+  'moira',
+  'tessa',
+  'samantha',
+  'victoria',
+  'kathy',
+  'female',
+];
+
+export const SPEED_PRESETS = [
+  { value: 0.5, label: '0.5x', name: 'Very Slow' },
+  { value: 0.65, label: '0.65x', name: 'Slow' },
+  { value: 0.8, label: '0.8x', name: 'Medium' },
+  { value: 0.95, label: '1.0x', name: 'Normal' },
 ];
 
 let cachedVoices = [];
 let selectedVoiceURI = '';
-let speechSlow = true;
+let speechRate = 0.65;
+let femaleOnlyMode = true;
 let activeUtteranceRef = null; // Prevents iOS Safari GC bug
+let speechSequenceToken = 0;
 let audioCtx = null;
 
+function normLang(voice) {
+  return (voice?.lang || '').replace('_', '-').toLowerCase();
+}
+
+export function isLikelyMaleVoice(voice) {
+  const name = (voice?.name || '').toLowerCase();
+  if (name.includes('female')) return false;
+  return KNOWN_MALE_VOICES.some((kw) => new RegExp(`\\b${kw}\\b`, 'i').test(name));
+}
+
+export function isLikelyFemaleVoice(voice) {
+  const name = (voice?.name || '').toLowerCase();
+  if (isLikelyMaleVoice(voice)) return false;
+  return KNOWN_FEMALE_KEYWORDS.some((kw) => name.includes(kw));
+}
+
 function scoreVoice(voice) {
-  const lang = (voice.lang || '').replace('_', '-').toLowerCase();
+  const lang = normLang(voice);
   const name = voice.name || '';
-  if (!lang.startsWith('en-gb')) {
-    if (lang.startsWith('en-au') || lang.startsWith('en-ie') || lang.startsWith('en-nz')) return 15;
-    if (lang.startsWith('en')) return 5;
-    return 0;
+  const isUK = lang.startsWith('en-gb');
+  const isCommonwealth = lang.startsWith('en-au') || lang.startsWith('en-ie') || lang.startsWith('en-nz');
+  const isEnglish = lang.startsWith('en');
+  const isMale = isLikelyMaleVoice(voice);
+  const isFemale = isLikelyFemaleVoice(voice);
+
+  if (!isEnglish) return 0;
+
+  if (isUK) {
+    if (isMale) return 40;
+    const prefIdx = PREFERRED_UK_FEMALE_VOICES.findIndex((p) =>
+      name.toLowerCase().includes(p.toLowerCase())
+    );
+    let score = prefIdx !== -1 ? 500 - prefIdx * 10 : isFemale ? 260 : 210;
+    if (/premium/i.test(name)) score += 30;
+    else if (/enhanced/i.test(name)) score += 20;
+    if (voice.localService) score += 8;
+    return score;
   }
-  const idx = PREFERRED_UK_VOICES.findIndex((p) => name.toLowerCase().includes(p.toLowerCase()));
-  if (idx !== -1) return 200 - idx * 5;
-  return voice.localService ? 110 : 100;
+
+  if (isCommonwealth) {
+    if (isMale) return 15;
+    return isFemale ? 140 : 90;
+  }
+
+  if (isMale) return 5;
+  return isFemale ? 110 : 60;
 }
 
 export function loadVoices() {
@@ -50,33 +155,58 @@ export function loadVoices() {
   return cachedVoices;
 }
 
-export function getUKAndEnglishVoices() {
+export function getUKAndEnglishVoices(onlyFemale = femaleOnlyMode) {
   const all = loadVoices();
-  const uk = all.filter((v) => (v.lang || '').replace('_', '-').toLowerCase().startsWith('en-gb'));
+  const uk = all.filter((v) => normLang(v).startsWith('en-gb'));
+  const english = all.filter((v) => normLang(v).startsWith('en'));
+
+  if (onlyFemale) {
+    const ukFemale = uk.filter((v) => !isLikelyMaleVoice(v));
+    if (ukFemale.length > 0) return ukFemale;
+    const anyFemale = english.filter((v) => isLikelyFemaleVoice(v));
+    if (anyFemale.length > 0) return anyFemale;
+  }
+
   if (uk.length > 0) return uk;
-  return all.filter((v) => (v.lang || '').toLowerCase().startsWith('en'));
+  return english;
 }
 
 export function getActiveVoice() {
   const all = loadVoices();
   if (selectedVoiceURI) {
     const match = all.find((v) => v.voiceURI === selectedVoiceURI || v.name === selectedVoiceURI);
-    if (match) return match;
+    if (match && (!femaleOnlyMode || !isLikelyMaleVoice(match))) {
+      return match;
+    }
   }
-  const uk = getUKAndEnglishVoices();
-  return uk[0] || all[0] || null;
+  const preferred = getUKAndEnglishVoices(femaleOnlyMode);
+  return preferred[0] || all[0] || null;
 }
 
 export function setSelectedVoice(voiceURI) {
   selectedVoiceURI = voiceURI || '';
 }
 
-export function setSlowMode(isSlow) {
-  speechSlow = Boolean(isSlow);
+export function setFemaleOnly(flag) {
+  femaleOnlyMode = Boolean(flag);
 }
 
-export function isSlowMode() {
-  return speechSlow;
+export function isFemaleOnly() {
+  return femaleOnlyMode;
+}
+
+export function clampSpeechRate(rate) {
+  const num = Number(rate);
+  if (!Number.isFinite(num)) return 0.65;
+  return Math.round(Math.min(1.15, Math.max(0.45, num)) * 100) / 100;
+}
+
+export function setSpeechRate(rate) {
+  speechRate = clampSpeechRate(rate);
+}
+
+export function getSpeechRate() {
+  return speechRate;
 }
 
 export function initSpeech(onVoicesReady) {
@@ -85,7 +215,7 @@ export function initSpeech(onVoicesReady) {
     return;
   }
   const refresh = () => {
-    const list = getUKAndEnglishVoices();
+    const list = getUKAndEnglishVoices(femaleOnlyMode);
     onVoicesReady?.(list);
   };
   refresh();
@@ -96,6 +226,7 @@ export function initSpeech(onVoicesReady) {
 }
 
 export function stopSpeaking() {
+  speechSequenceToken++;
   if ('speechSynthesis' in window) {
     window.speechSynthesis.cancel();
   }
@@ -103,10 +234,12 @@ export function stopSpeaking() {
 }
 
 /**
- * Speak text in a British English accent.
- * Returns a Promise that resolves when speech finishes (or errors gracefully).
+ * Speak text in a British English female accent at the chosen speed.
  */
 export function speakBritish(text, options = {}) {
+  const keepToken = Boolean(options._keepToken);
+  const myToken = keepToken ? speechSequenceToken : ++speechSequenceToken;
+
   return new Promise((resolve) => {
     if (!('speechSynthesis' in window) || !text) {
       resolve(false);
@@ -120,6 +253,11 @@ export function speakBritish(text, options = {}) {
     }
 
     const run = () => {
+      if (myToken !== speechSequenceToken) {
+        resolve(false);
+        return;
+      }
+
       const utter = new SpeechSynthesisUtterance(text);
       const voice = getActiveVoice();
       if (voice) {
@@ -129,9 +267,8 @@ export function speakBritish(text, options = {}) {
         utter.lang = 'en-GB';
       }
 
-      const baseRate = speechSlow ? 0.78 : 0.94;
-      utter.rate = options.rate ?? baseRate;
-      utter.pitch = options.pitch ?? 1.04;
+      utter.rate = clampSpeechRate(options.rate ?? speechRate);
+      utter.pitch = options.pitch ?? 1.05;
       utter.volume = 1.0;
 
       activeUtteranceRef = utter;
@@ -147,8 +284,9 @@ export function speakBritish(text, options = {}) {
       utter.onend = () => done(true);
       utter.onerror = () => done(false);
 
-      // Safety timeout in case mobile browser drops onend
-      setTimeout(() => done(true), Math.max(3500, text.length * 220));
+      // Safety timeout scaled for slower speech rates
+      const timeoutMs = Math.max(4000, Math.round((text.length * 260) / Math.max(0.45, utter.rate)));
+      setTimeout(() => done(true), timeoutMs);
 
       try {
         if (synth.paused) synth.resume();
@@ -158,9 +296,9 @@ export function speakBritish(text, options = {}) {
       }
     };
 
-    // Tiny delay after cancel avoids Safari swallowing the new utterance
+    // Small delay after cancel prevents iPad Safari swallowing the next utterance
     if (wasSpeaking) {
-      setTimeout(run, 45);
+      setTimeout(run, 50);
     } else {
       run();
     }
@@ -168,14 +306,29 @@ export function speakBritish(text, options = {}) {
 }
 
 /**
- * Speak a phonics sound tile (either pure phonic sound or sound + example word).
+ * Speak a phonics sound tile with a clear, unhurried pause between sound and example word.
  */
 export async function speakPhonicSound(sound, mode = 'sound-word') {
   if (!sound) return;
+  const myToken = ++speechSequenceToken;
+  const soundRate = clampSpeechRate(speechRate * 0.92);
+
   if (mode === 'sound-only') {
-    await speakBritish(sound.ttsSound, { rate: speechSlow ? 0.74 : 0.88, pitch: 1.06 });
-  } else {
-    await speakBritish(sound.ttsPhrase, { rate: speechSlow ? 0.76 : 0.9, pitch: 1.05 });
+    await speakBritish(sound.ttsSound, { rate: soundRate, pitch: 1.06, _keepToken: true });
+    return;
+  }
+
+  await speakBritish(sound.ttsSound, { rate: soundRate, pitch: 1.06, _keepToken: true });
+  if (myToken !== speechSequenceToken) return;
+
+  // Real pause so iPad Safari never rushes the phonic sound into the example word
+  const pauseMs = speechRate <= 0.65 ? 420 : 300;
+  await new Promise((r) => setTimeout(r, pauseMs));
+  if (myToken !== speechSequenceToken) return;
+
+  const exampleWord = sound.words?.[0]?.tts || sound.words?.[0]?.word || '';
+  if (exampleWord) {
+    await speakBritish(exampleWord, { rate: speechRate, pitch: 1.05, _keepToken: true });
   }
 }
 

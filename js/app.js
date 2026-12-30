@@ -1,9 +1,15 @@
 import { SOUND_GROUPS, PHONICS_SOUNDS } from '../data/phonics-data.js';
 import {
   initSpeech,
+  getUKAndEnglishVoices,
   getActiveVoice,
   setSelectedVoice,
-  setSlowMode,
+  setFemaleOnly,
+  isLikelyFemaleVoice,
+  isLikelyMaleVoice,
+  setSpeechRate,
+  getSpeechRate,
+  clampSpeechRate,
   speakBritish,
   speakPhonicSound,
   stopSpeaking,
@@ -31,9 +37,10 @@ const ui = {
   groupFilter: 'all',              // 'all' | 'alphabet' | 'consonant' | 'vowel'
   selectedSoundId: 'oo-long',      // Defaults to 'oo' so user sees example right away in Learn/Quiz
   previewSoundId: 'a',             // Active tile in All Sounds summary
-  lessonMode: 'learn',             // 'learn' | 'read-quiz' | 'listen-quiz'
+  lessonMode: 'learn',             // 'learn' | 'read-quiz' | 'listen-quiz' | 'word-listen-quiz'
   checkFilter: 'all',              // 'all' | 'learnt' | 'remaining'
   hideListenWords: false,
+  reviewTextOnly: false,
   readingAllCancelToken: 0,
 
   // Read & Say quiz state
@@ -44,8 +51,19 @@ const ui = {
     missed: [],
   },
 
-  // Listen & Tap quiz state
+  // Listen & Tap (Pictures) quiz state
   listenQuiz: {
+    words: [],
+    index: 0,
+    results: [],
+    firstTryCorrect: 0,
+    hadMistakeOnCurrent: false,
+    locked: false,
+    choices: [],
+  },
+
+  // Words Only Listening quiz state (Hard — NO pictures, English text only)
+  wordListenQuiz: {
     words: [],
     index: 0,
     results: [],
@@ -114,6 +132,12 @@ function highlightWordHTML(word, pattern) {
   }
 }
 
+function formatRateLabel(rate) {
+  const r = clampSpeechRate(rate);
+  if (Math.abs(r - 0.95) < 0.01) return '1.0x';
+  return `${Number(r.toFixed(2))}x`;
+}
+
 let toastTimer = null;
 function showToast(message) {
   const el = $('toast');
@@ -130,18 +154,63 @@ function countLearnt() {
 }
 
 // ============================================================================
-// Navigation & Header
+// Navigation, Speed & Voice Header Sync
 // ============================================================================
+function syncSpeedUI() {
+  const rate = getSpeechRate();
+  const headerSelect = $('header-speed-select');
+  const speedPill = headerSelect.closest('.speed-pill');
+  const speedIcon = $('speed-icon');
+
+  // Ensure custom slider rates appear cleanly in the header dropdown
+  const presetValues = ['0.5', '0.65', '0.8', '0.95'];
+  const customOpt = headerSelect.querySelector('option[data-custom="true"]');
+  const matchingPreset = presetValues.find((v) => Math.abs(Number(v) - rate) < 0.01);
+
+  if (matchingPreset) {
+    if (customOpt) customOpt.remove();
+    headerSelect.value = matchingPreset;
+  } else {
+    const opt = customOpt || document.createElement('option');
+    opt.dataset.custom = 'true';
+    opt.value = String(rate);
+    opt.textContent = formatRateLabel(rate);
+    if (!customOpt) headerSelect.appendChild(opt);
+    headerSelect.value = String(rate);
+  }
+
+  speedIcon.textContent = rate <= 0.65 ? '🐢' : rate <= 0.85 ? '🚶' : '🐇';
+  speedPill.classList.toggle('is-slow', rate <= 0.7);
+
+  $('speed-readout').textContent = formatRateLabel(rate);
+  $('speed-slider').value = String(rate);
+
+  document.querySelectorAll('[data-speed-preset]').forEach((btn) => {
+    const active = Math.abs(Number(btn.dataset.speedPreset) - rate) < 0.01;
+    btn.classList.toggle('is-active', active);
+  });
+}
+
+function applySpeechRate(newRate, announce = false) {
+  const clamped = clampSpeechRate(newRate);
+  progressState.settings.speechRate = clamped;
+  setSpeechRate(clamped);
+  saveProgress(progressState);
+  syncSpeedUI();
+  if (announce) {
+    showToast(`Speech speed set to ${formatRateLabel(clamped)}`);
+  }
+}
+
 function updateHeaderBadges() {
   const learnt = countLearnt();
   const total = PHONICS_SOUNDS.length;
   $('nav-learnt-badge').textContent = `${learnt}/${total}`;
 
-  const speedBtn = $('btn-speed-toggle');
-  const isSlow = progressState.settings.slowSpeech;
-  speedBtn.classList.toggle('is-slow', isSlow);
-  $('speed-icon').textContent = isSlow ? '🐢' : '🐇';
-  $('speed-label').textContent = isSlow ? 'Slow' : 'Normal';
+  syncSpeedUI();
+
+  $('toggle-female-only').checked = Boolean(progressState.settings.femaleOnly);
+  $('toggle-hide-highlight').checked = Boolean(progressState.settings.hideHardHighlight);
 
   document.querySelectorAll('[data-tap-mode]').forEach((btn) => {
     btn.classList.toggle('is-active', btn.dataset.tapMode === progressState.settings.tapMode);
@@ -182,24 +251,28 @@ function populateVoiceSelect(voices) {
   if (!voices.length) {
     const opt = document.createElement('option');
     opt.value = '';
-    opt.textContent = 'Default British English (en-GB)';
+    opt.textContent = 'Default British English Female (en-GB)';
     select.appendChild(opt);
-    $('voice-badge-label').textContent = 'UK Voice';
+    $('voice-badge-label').textContent = 'UK Female';
     return;
   }
 
   voices.forEach((v) => {
     const opt = document.createElement('option');
     opt.value = v.voiceURI;
-    opt.textContent = `${v.name} (${v.lang})`;
+    const tag = isLikelyFemaleVoice(v) ? '👩 ' : isLikelyMaleVoice(v) ? '👨 ' : '🇬🇧 ';
+    opt.textContent = `${tag}${v.name} (${v.lang})`;
     select.appendChild(opt);
   });
 
   const active = getActiveVoice();
   if (active) {
     select.value = active.voiceURI;
-    const shortName = active.name.split(' ')[0].slice(0, 12);
-    $('voice-badge-label').textContent = shortName;
+    const shortName = active.name.split(' ')[0].slice(0, 11);
+    const icon = isLikelyMaleVoice(active) ? '' : '👩 ';
+    $('voice-badge-label').textContent = `${icon}${shortName}`;
+  } else {
+    $('voice-badge-label').textContent = 'UK Female';
   }
 }
 
@@ -347,6 +420,7 @@ function renderQuizView() {
   $('panel-learn').hidden = ui.lessonMode !== 'learn';
   $('panel-read-quiz').hidden = ui.lessonMode !== 'read-quiz';
   $('panel-listen-quiz').hidden = ui.lessonMode !== 'listen-quiz';
+  $('panel-word-listen-quiz').hidden = ui.lessonMode !== 'word-listen-quiz';
   $('lesson-hero').hidden = ui.lessonMode !== 'learn';
 
   if (ui.lessonMode === 'learn') {
@@ -355,6 +429,8 @@ function renderQuizView() {
     startReadQuiz(sound);
   } else if (ui.lessonMode === 'listen-quiz') {
     startListenQuiz(sound);
+  } else if (ui.lessonMode === 'word-listen-quiz') {
+    startWordListenQuiz(sound);
   }
 }
 
@@ -398,7 +474,7 @@ async function readAllTenWords() {
     }
     await speakBritish(sound.words[i].tts || sound.words[i].word);
     if (ui.readingAllCancelToken !== myToken) return;
-    await new Promise((r) => setTimeout(r, 320));
+    await new Promise((r) => setTimeout(r, 420));
   }
   cards.forEach((c) => c.classList.remove('is-speaking'));
 }
@@ -503,7 +579,7 @@ function finishReadQuiz(sound) {
   $('btn-complete-next-sound').addEventListener('click', () => stepSound(1));
 }
 
-// --- SUB-MODE C: LISTEN & TAP QUIZ (10 words) ---
+// --- SUB-MODE C: LISTEN & TAP QUIZ (Pictures + Words) ---
 function startListenQuiz(sound) {
   ui.listenQuiz = {
     words: shuffle(sound.words),
@@ -562,7 +638,7 @@ function renderListenQuizStep(autoSpeak = true) {
       if (ui.view === 'quiz' && ui.lessonMode === 'listen-quiz') {
         speakBritish(target.tts || target.word);
       }
-    }, 220);
+    }, 240);
   }
 }
 
@@ -621,7 +697,7 @@ function finishListenQuiz(sound) {
       <button type="button" class="btn btn-got-it" id="btn-listen-mark-learnt">
         ${alreadyLearnt ? '✓ Marked as Learnt' : `☑ Mark “${escapeHTML(sound.grapheme)}” as Learnt`}
       </button>
-      <button type="button" class="btn btn-soft" id="btn-listen-retry">↻ Play Again</button>
+      <button type="button" class="btn btn-soft" id="btn-listen-try-hard">📝 Try Words Only (Hard)</button>
       <button type="button" class="btn btn-primary" id="btn-listen-next">Next Sound →</button>
     </div>
   `;
@@ -633,8 +709,151 @@ function finishListenQuiz(sound) {
     $('btn-listen-mark-learnt').textContent = '✓ Marked as Learnt';
     showToast(`Saved “${sound.grapheme}” to her checklist!`);
   });
-  $('btn-listen-retry').addEventListener('click', () => startListenQuiz(sound));
+  $('btn-listen-try-hard').addEventListener('click', () => {
+    ui.lessonMode = 'word-listen-quiz';
+    renderQuizView();
+  });
   $('btn-listen-next').addEventListener('click', () => stepSound(1));
+}
+
+// --- SUB-MODE D: WORDS ONLY LISTENING QUIZ (HARD — NO PICTURES, ENGLISH TEXT ONLY) ---
+function startWordListenQuiz(sound) {
+  ui.wordListenQuiz = {
+    words: shuffle(sound.words),
+    index: 0,
+    results: Array(sound.words.length).fill(null),
+    firstTryCorrect: 0,
+    hadMistakeOnCurrent: false,
+    locked: false,
+    choices: [],
+  };
+  $('word-listen-prompt-box').hidden = false;
+  $('word-listen-choices-grid').hidden = false;
+  $('word-listen-complete').hidden = true;
+  renderWordListenStep(true);
+}
+
+function renderWordListenChoices(sound) {
+  const q = ui.wordListenQuiz;
+  const target = q.words[q.index];
+  const hideHighlight = Boolean(progressState.settings.hideHardHighlight);
+  const grid = $('word-listen-choices-grid');
+  grid.innerHTML = '';
+
+  q.choices.forEach((choice) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'word-only-card';
+    btn.innerHTML = hideHighlight
+      ? escapeHTML(choice.word)
+      : highlightWordHTML(choice.word, sound.pattern);
+    btn.addEventListener('click', () => handleWordListenChoice(btn, choice, target));
+    grid.appendChild(btn);
+  });
+}
+
+function renderWordListenStep(autoSpeak = true) {
+  const sound = getSoundById(ui.selectedSoundId);
+  const q = ui.wordListenQuiz;
+  renderDots($('word-listen-dots'), q.words.length, q.index, q.results);
+
+  if (q.index >= q.words.length) {
+    finishWordListenQuiz(sound);
+    return;
+  }
+
+  const target = q.words[q.index];
+  q.hadMistakeOnCurrent = false;
+  q.locked = false;
+
+  const distractors = shuffle(sound.words.filter((w) => w.word !== target.word)).slice(0, 3);
+  q.choices = shuffle([target, ...distractors]);
+
+  $('word-listen-counter').textContent = `Word ${q.index + 1} of ${q.words.length}`;
+  const fb = $('word-listen-feedback');
+  fb.textContent = 'No pictures! Listen carefully and tap the matching English word.';
+  fb.className = 'listen-feedback';
+
+  renderWordListenChoices(sound);
+
+  if (autoSpeak) {
+    setTimeout(() => {
+      if (ui.view === 'quiz' && ui.lessonMode === 'word-listen-quiz') {
+        speakBritish(target.tts || target.word);
+      }
+    }, 240);
+  }
+}
+
+function handleWordListenChoice(btn, choice, target) {
+  const q = ui.wordListenQuiz;
+  if (q.locked) return;
+  const fb = $('word-listen-feedback');
+
+  if (choice.word === target.word) {
+    q.locked = true;
+    btn.classList.add('is-correct');
+    if (!q.hadMistakeOnCurrent) {
+      q.firstTryCorrect++;
+      q.results[q.index] = 'pass';
+    } else {
+      q.results[q.index] = 'retry';
+    }
+    fb.textContent = `Spot on! That word is “${target.word}”.`;
+    fb.className = 'listen-feedback is-good';
+    playChime('success');
+
+    setTimeout(() => {
+      q.index++;
+      renderWordListenStep(true);
+    }, 950);
+  } else {
+    q.hadMistakeOnCurrent = true;
+    btn.classList.remove('is-wrong');
+    void btn.offsetWidth;
+    btn.classList.add('is-wrong');
+    fb.textContent = `That says “${choice.word}”. Listen again and try another word!`;
+    fb.className = 'listen-feedback is-try';
+    playChime('gentle');
+    speakBritish(target.tts || target.word);
+  }
+}
+
+function finishWordListenQuiz(sound) {
+  const q = ui.wordListenQuiz;
+  const total = q.words.length;
+  recordQuizResult(progressState, sound.id, q.firstTryCorrect, total);
+  playChime('celebrate');
+
+  $('word-listen-prompt-box').hidden = true;
+  $('word-listen-choices-grid').hidden = true;
+  const box = $('word-listen-complete');
+  box.hidden = false;
+
+  const alreadyLearnt = isSoundLearnt(progressState, sound.id);
+
+  box.innerHTML = `
+    <div class="complete-stars" aria-hidden="true">${q.firstTryCorrect >= 8 ? '🏆🌟🌟' : q.firstTryCorrect >= 5 ? '🌟🌟' : '🌟'}</div>
+    <h3 class="complete-title">Words-Only Challenge Complete! ${q.firstTryCorrect} / ${total} First Try</h3>
+    <p class="complete-sub">Fantastic reading! She matched all ${total} “${escapeHTML(sound.grapheme)}” words with no picture clues.</p>
+    <div class="complete-actions">
+      <button type="button" class="btn btn-got-it" id="btn-word-listen-mark-learnt">
+        ${alreadyLearnt ? '✓ Marked as Learnt' : `☑ Mark “${escapeHTML(sound.grapheme)}” as Learnt`}
+      </button>
+      <button type="button" class="btn btn-soft" id="btn-word-listen-retry">↻ Play Hard Quiz Again</button>
+      <button type="button" class="btn btn-primary" id="btn-word-listen-next">Next Sound →</button>
+    </div>
+  `;
+
+  $('btn-word-listen-mark-learnt').addEventListener('click', () => {
+    setSoundLearnt(progressState, sound.id, true);
+    $('lesson-learnt-checkbox').checked = true;
+    updateHeaderBadges();
+    $('btn-word-listen-mark-learnt').textContent = '✓ Marked as Learnt';
+    showToast(`Saved “${sound.grapheme}” to her checklist!`);
+  });
+  $('btn-word-listen-retry').addEventListener('click', () => startWordListenQuiz(sound));
+  $('btn-word-listen-next').addEventListener('click', () => stepSound(1));
 }
 
 function stepSound(delta) {
@@ -764,7 +983,6 @@ function startParentReviewTest() {
   const learntSounds = PHONICS_SOUNDS.filter((s) => isSoundLearnt(progressState, s.id));
   if (learntSounds.length === 0) return;
 
-  // Pick up to 12 words balanced across all learnt sounds
   const pool = [];
   const shuffledSounds = shuffle(learntSounds);
   const perSound = Math.max(1, Math.ceil(10 / shuffledSounds.length));
@@ -805,7 +1023,9 @@ function renderReviewStep() {
   const entry = r.items[r.index];
   $('review-counter').textContent = `Word ${r.index + 1} of ${r.items.length}`;
   $('review-sound-pill').textContent = `Sound: ${entry.sound.grapheme} (${entry.sound.title})`;
-  $('review-card-icon').textContent = entry.icon;
+  const iconEl = $('review-card-icon');
+  iconEl.textContent = entry.icon;
+  iconEl.hidden = ui.reviewTextOnly;
   $('review-card-word').innerHTML = highlightWordHTML(entry.word, entry.sound.pattern);
 }
 
@@ -877,13 +1097,21 @@ function wireEvents() {
     tab.addEventListener('click', () => switchView(tab.dataset.view));
   });
 
-  // Speed toggle
-  $('btn-speed-toggle').addEventListener('click', () => {
-    progressState.settings.slowSpeech = !progressState.settings.slowSpeech;
-    setSlowMode(progressState.settings.slowSpeech);
-    saveProgress(progressState);
-    updateHeaderBadges();
-    showToast(progressState.settings.slowSpeech ? 'Slow, clear speech on 🐢' : 'Normal speech speed 🐇');
+  // Header Speed Dropdown
+  $('header-speed-select').addEventListener('change', (e) => {
+    applySpeechRate(Number(e.target.value), true);
+  });
+
+  // Drawer Speed Presets & Slider
+  document.querySelectorAll('[data-speed-preset]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      applySpeechRate(Number(btn.dataset.speedPreset), true);
+      speakBritish('food');
+    });
+  });
+
+  $('speed-slider').addEventListener('input', (e) => {
+    applySpeechRate(Number(e.target.value), false);
   });
 
   // Voice settings drawer
@@ -894,18 +1122,27 @@ function wireEvents() {
   $('btn-close-voice').addEventListener('click', () => {
     $('voice-drawer').hidden = true;
   });
+
+  $('toggle-female-only').addEventListener('change', (e) => {
+    progressState.settings.femaleOnly = e.target.checked;
+    setFemaleOnly(e.target.checked);
+    progressState.settings.voiceURI = '';
+    setSelectedVoice('');
+    saveProgress(progressState);
+    populateVoiceSelect(getUKAndEnglishVoices(e.target.checked));
+    showToast(e.target.checked ? 'Showing British female voices 👩' : 'Showing all UK voices');
+  });
+
   $('voice-select').addEventListener('change', (e) => {
     progressState.settings.voiceURI = e.target.value;
     setSelectedVoice(e.target.value);
     saveProgress(progressState);
-    const active = getActiveVoice();
-    if (active) {
-      $('voice-badge-label').textContent = active.name.split(' ')[0].slice(0, 12);
-    }
+    populateVoiceSelect(getUKAndEnglishVoices(progressState.settings.femaleOnly));
     speakBritish('Hello! Let us learn British phonics together.');
   });
+
   $('btn-test-voice').addEventListener('click', () => {
-    speakBritish('ooh... food. Moon. Spoon.');
+    speakBritish('food. moon. spoon.');
   });
 
   document.querySelectorAll('[data-tap-mode]').forEach((btn) => {
@@ -991,16 +1228,37 @@ function wireEvents() {
   $('btn-read-got-it').addEventListener('click', () => gradeReadQuiz(true));
   $('btn-read-retry').addEventListener('click', () => gradeReadQuiz(false));
 
-  // Listen & Tap Quiz controls
+  // Listen & Tap (Pictures) Quiz controls
   $('btn-listen-replay').addEventListener('click', () => {
     const item = ui.listenQuiz.words[ui.listenQuiz.index];
     if (item) speakBritish(item.tts || item.word);
+  });
+  $('btn-listen-slower').addEventListener('click', () => {
+    const item = ui.listenQuiz.words[ui.listenQuiz.index];
+    if (item) speakBritish(item.tts || item.word, { rate: clampSpeechRate(getSpeechRate() - 0.12) });
   });
   $('toggle-hide-words').addEventListener('change', (e) => {
     ui.hideListenWords = e.target.checked;
     document.querySelectorAll('.choice-card').forEach((c) => {
       c.classList.toggle('hide-word', ui.hideListenWords);
     });
+  });
+
+  // Words Only (Hard) Listening Quiz controls
+  $('btn-word-listen-replay').addEventListener('click', () => {
+    const item = ui.wordListenQuiz.words[ui.wordListenQuiz.index];
+    if (item) speakBritish(item.tts || item.word);
+  });
+  $('btn-word-listen-slower').addEventListener('click', () => {
+    const item = ui.wordListenQuiz.words[ui.wordListenQuiz.index];
+    if (item) speakBritish(item.tts || item.word, { rate: clampSpeechRate(getSpeechRate() - 0.12) });
+  });
+  $('toggle-hide-highlight').addEventListener('change', (e) => {
+    progressState.settings.hideHardHighlight = e.target.checked;
+    saveProgress(progressState);
+    if (ui.view === 'quiz' && ui.lessonMode === 'word-listen-quiz' && ui.wordListenQuiz.index < ui.wordListenQuiz.words.length) {
+      renderWordListenChoices(getSoundById(ui.selectedSoundId));
+    }
   });
 
   // View 3: Checklist controls
@@ -1015,6 +1273,12 @@ function wireEvents() {
   $('btn-start-review-test').addEventListener('click', startParentReviewTest);
   $('btn-close-review').addEventListener('click', () => {
     $('review-test-panel').hidden = true;
+  });
+  $('toggle-review-text-only').addEventListener('change', (e) => {
+    ui.reviewTextOnly = e.target.checked;
+    if (ui.reviewTest.active && ui.reviewTest.index < ui.reviewTest.items.length) {
+      $('review-card-icon').hidden = ui.reviewTextOnly;
+    }
   });
   $('btn-review-hear').addEventListener('click', () => {
     const item = ui.reviewTest.items[ui.reviewTest.index];
@@ -1049,8 +1313,10 @@ function wireEvents() {
       progressState.learnt = restored.learnt;
       progressState.settings = restored.settings;
       saveProgress(progressState);
-      setSlowMode(progressState.settings.slowSpeech);
+      setSpeechRate(progressState.settings.speechRate);
+      setFemaleOnly(progressState.settings.femaleOnly);
       setSelectedVoice(progressState.settings.voiceURI);
+      populateVoiceSelect(getUKAndEnglishVoices(progressState.settings.femaleOnly));
       updateHeaderBadges();
       renderChecklistView();
       showToast('Progress restored successfully!');
@@ -1072,7 +1338,8 @@ function wireEvents() {
 }
 
 function boot() {
-  setSlowMode(progressState.settings.slowSpeech);
+  setSpeechRate(progressState.settings.speechRate);
+  setFemaleOnly(progressState.settings.femaleOnly);
   setSelectedVoice(progressState.settings.voiceURI);
   initSpeech(populateVoiceSelect);
   wireEvents();

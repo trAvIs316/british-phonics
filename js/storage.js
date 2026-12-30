@@ -7,9 +7,12 @@ const STORAGE_KEY = 'little_owl_phonics_uk_v1';
 const DEFAULT_STATE = {
   learnt: {},        // { [soundId]: { learntAt: ISOString, lastTestedAt?: ISOString, bestScore?: number } }
   settings: {
-    slowSpeech: true,
+    speechRate: 0.65,
     voiceURI: '',
     tapMode: 'sound-word',
+    femaleOnly: true,
+    hideHardHighlight: false,
+    prefsVersion: 2,
   },
 };
 
@@ -18,12 +21,26 @@ export function loadProgress() {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return structuredClone(DEFAULT_STATE);
     const parsed = JSON.parse(raw);
+    const prevSettings = parsed && typeof parsed.settings === 'object' && parsed.settings !== null
+      ? parsed.settings
+      : {};
+
+    const mergedSettings = {
+      ...DEFAULT_STATE.settings,
+      ...prevSettings,
+    };
+
+    // Migrate v1 users to slower 0.65x default and re-select female UK voice
+    if (!prevSettings.prefsVersion || prevSettings.prefsVersion < 2) {
+      mergedSettings.speechRate = 0.65;
+      mergedSettings.femaleOnly = true;
+      mergedSettings.voiceURI = '';
+      mergedSettings.prefsVersion = 2;
+    }
+
     return {
       learnt: parsed && typeof parsed.learnt === 'object' && parsed.learnt !== null ? parsed.learnt : {},
-      settings: {
-        ...DEFAULT_STATE.settings,
-        ...(parsed && typeof parsed.settings === 'object' ? parsed.settings : {}),
-      },
+      settings: mergedSettings,
     };
   } catch {
     return structuredClone(DEFAULT_STATE);
@@ -86,7 +103,7 @@ export function formatShortDate(iso) {
 export function exportProgressJSON(state) {
   const payload = {
     app: 'Little Owl Phonics UK',
-    version: 1,
+    version: 2,
     exportedAt: new Date().toISOString(),
     ...state,
   };
@@ -103,6 +120,7 @@ export function parseImportedProgress(text) {
     settings: {
       ...DEFAULT_STATE.settings,
       ...(parsed.settings && typeof parsed.settings === 'object' ? parsed.settings : {}),
+      prefsVersion: 2,
     },
   };
 }
