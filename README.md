@@ -4,12 +4,12 @@ A simple, kid-friendly British English phonics learning web app designed for iPa
 
 ## Features
 
-1. **All Sounds Summary (44 British Phonics Sounds · 880 Words Total)**
+1. **All Sounds Summary (44 British Phonics Sounds · 1,760 Words Total)**
    - **26 Alphabet Sounds (A–Z)**, **6 Consonant Digraphs** (`sh`, `ch`, `th`, `ng`, `wh`, `ph`), and **12 Vowel Sounds** (including long `oo` as in *food*, short `oo` as in *book*, `ee`, `ea`, `ai`, `oa`, `igh`, `ar`, `or`, `ow`, `oi/oy`, `ur`).
    - Tap any sound tile to hear clear **British English female (`en-GB`)** pronunciation, with a multi-level **Speech Speed** selector (`0.5x`, `0.65x`, `0.8x`, `1.0x`, plus a fine-tune slider) and a UK female voice picker.
-2. **Learn & Quiz (One Sound at a Time — 20 Words Each with 1/2/3/4 Syllables)**
-   - Every single sound includes **20 curated British English words** with explicit **1, 2, 3, and 4-syllable splits** (`bal · loon`, `kan · ga · roo`, `el · e · phant`), colour-coded syllable blocks, and **syllable-by-syllable pronunciation (`🧩 Sound Out`)**.
-   - **Smart Non-Repeating Quizzes**: Each quiz draws 10 fresh unseen words from the 20-word bank, so doing two rounds in a row has **zero repeated words**.
+2. **Learn & Quiz (One Sound at a Time — 40 Words Each with 1/2/3/4 Syllables)**
+   - Every single sound includes **40 curated British English words** with explicit **1, 2, 3, and 4-syllable splits** (`bal · loon`, `kan · ga · roo`, `flow · er`, `el · e · phant`), colour-coded syllable blocks, and **syllable-by-syllable pronunciation (`🧩 Sound Out`)**.
+   - **Smart Non-Repeating Quizzes**: Each quiz draws 10 fresh unseen words from the 40-word bank, so doing **4 rounds in a row** has **zero repeated words**.
    - **Say & Check Quiz**: Interactive clickable syllable blocks + `🧩 Sound Out Syllables` + `🔊 Hear Full Word`.
    - **Listen (Pictures) Quiz**: Independent iPad audio quiz where she listens to the British pronunciation and taps the matching picture (with optional *Pictures only* and *By Syllables* controls).
    - **Words Only Quiz (Hard)**: Higher-difficulty listening quiz with **no pictures at all** — English text words only (with optional *Show syllables* and *Hide highlight* switches).

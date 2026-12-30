@@ -603,14 +603,17 @@ function renderLearnWordsGrid(sound) {
     card.setAttribute('aria-label', `Hear word ${item.word}, ${sylCount} ${sylCount === 1 ? 'syllable' : 'syllables'}`);
 
     const soundOutBtnHtml =
-      sylCount > 1
-        ? `<button type="button" class="word-syl-btn" data-action="sound-out" aria-label="Sound out ${escapeHTML(item.word)} by syllables">🧩 Sound Out</button>`
+      sylCount > 1 || item.ts
+        ? `<button type="button" class="word-syl-btn" data-action="sound-out" aria-label="Sound out ${escapeHTML(item.word)} clearly">🧩 Sound Out</button>`
         : `<span class="word-audio-hint">🔊 Tap to hear</span>`;
+
+    const noteHtml = item.note ? `<span class="word-glide-note" title="${escapeHTML(item.note)}">🇬🇧 Soft glide</span>` : '';
 
     card.innerHTML = `
       <span class="word-syl-tag syl-tag-${Math.min(4, sylCount)}">${formatSyllableCompact(sylCount)}</span>
       <div class="word-icon-frame" aria-hidden="true">${item.icon}</div>
       <div class="word-text">${renderInlineSyllablesHTML(item, sound.pattern, showSplits, true)}</div>
+      ${noteHtml}
       ${soundOutBtnHtml}
     `;
 
@@ -729,11 +732,12 @@ function renderReadQuizStep() {
   $('read-card-icon').textContent = item.icon;
   renderInteractiveSyllables($('read-card-syllables'), item, sound.pattern);
   $('read-hint-grapheme').textContent = sound.grapheme;
-  $('btn-read-sound-out').hidden = sylCount <= 1;
-  $('read-card-prompt').textContent =
-    sylCount > 1
-      ? `This word has ${sylCount} syllables. Tap each syllable block to practise blending, or read the full word aloud!`
-      : 'Ask her to read this 1-syllable word aloud, then tap to check the British pronunciation.';
+  $('btn-read-sound-out').hidden = sylCount <= 1 && !item.ts;
+  $('read-card-prompt').textContent = item.note
+    ? `${item.note}. Tap 🧩 Sound Out Syllables to hear every sound clearly!`
+    : sylCount > 1
+    ? `This word has ${sylCount} syllables. Tap each syllable block to practise blending, or read the full word aloud!`
+    : 'Ask her to read this 1-syllable word aloud, then tap to check the British pronunciation.';
 }
 
 function gradeReadQuiz(passed) {

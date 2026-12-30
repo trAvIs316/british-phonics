@@ -355,6 +355,13 @@ export async function speakWordBySyllables(wordObj, onStep) {
 
   if (syllables.length <= 1) {
     onStep?.(0);
+    if (wordObj.ts && wordObj.ts[0]) {
+      await speakBritish(wordObj.ts[0], { rate: clampSpeechRate(speechRate * 0.9), pitch: 1.06, _keepToken: true });
+      if (myToken !== speechSequenceToken) return;
+      await new Promise((r) => setTimeout(r, 340));
+      if (myToken !== speechSequenceToken) return;
+      onStep?.('full');
+    }
     await speakBritish(wordObj.tts || wordObj.word, { rate: speechRate, _keepToken: true });
     if (myToken === speechSequenceToken) onStep?.('done');
     return;
