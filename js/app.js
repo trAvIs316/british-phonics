@@ -12,6 +12,8 @@ import {
   clampSpeechRate,
   speakBritish,
   speakPhonicSound,
+  speakSingleSyllable,
+  speakWordBySyllables,
   stopSpeaking,
   playChime,
 } from './speech.js';
@@ -21,6 +23,7 @@ import {
   isSoundLearnt,
   setSoundLearnt,
   recordQuizResult,
+  pickNonRepeatingWords,
   formatShortDate,
   exportProgressJSON,
   parseImportedProgress,
@@ -35,23 +38,24 @@ const progressState = loadProgress();
 const ui = {
   view: 'sounds',                  // 'sounds' | 'quiz' | 'checklist'
   groupFilter: 'all',              // 'all' | 'alphabet' | 'consonant' | 'vowel'
-  selectedSoundId: 'oo-long',      // Defaults to 'oo' so user sees example right away in Learn/Quiz
+  selectedSoundId: 'oo-long',      // Defaults to 'oo' so user sees example right away
   previewSoundId: 'a',             // Active tile in All Sounds summary
   lessonMode: 'learn',             // 'learn' | 'read-quiz' | 'listen-quiz' | 'word-listen-quiz'
+  syllableFilter: 'all',           // 'all' | '1' | '2' | '3+'
   checkFilter: 'all',              // 'all' | 'learnt' | 'remaining'
   hideListenWords: false,
   reviewTextOnly: false,
   readingAllCancelToken: 0,
 
-  // Read & Say quiz state
   readQuiz: {
     words: [],
     index: 0,
-    results: [],   // 'pass' | 'retry'
+    results: [],
     missed: [],
+    remainingFresh: 0,
+    totalBank: 20,
   },
 
-  // Listen & Tap (Pictures) quiz state
   listenQuiz: {
     words: [],
     index: 0,
@@ -60,9 +64,10 @@ const ui = {
     hadMistakeOnCurrent: false,
     locked: false,
     choices: [],
+    remainingFresh: 0,
+    totalBank: 20,
   },
 
-  // Words Only Listening quiz state (Hard — NO pictures, English text only)
   wordListenQuiz: {
     words: [],
     index: 0,
@@ -71,12 +76,13 @@ const ui = {
     hadMistakeOnCurrent: false,
     locked: false,
     choices: [],
+    remainingFresh: 0,
+    totalBank: 20,
   },
 
-  // Parent Review Test (across learnt sounds)
   reviewTest: {
     active: false,
-    items: [],     // [{ sound, word, icon }]
+    items: [],
     index: 0,
     results: [],
     needsWorkSounds: new Set(),
@@ -116,7 +122,7 @@ function escapeHTML(str) {
 }
 
 /**
- * Highlight the target phonics grapheme inside a word (e.g. food -> f<mark>oo</mark>d)
+ * Highlight the target phonics grapheme inside a plain word string.
  */
 function highlightWordHTML(word, pattern) {
   try {
@@ -130,6 +136,72 @@ function highlightWordHTML(word, pattern) {
   } catch {
     return escapeHTML(word);
   }
+}
+
+/**
+ * Render syllables with colour-coded inline chips while preserving exact highlight of the target grapheme
+ * even if the grapheme sits inside one syllable (or spans across a syllable boundary).
+ */
+function buildHighlightedSyllables(wordObj, pattern, highlightEnabled = true) {
+  const syllables = wordObj.s && wordObj.s.length ? wordObj.s : [wordObj.word];
+  const joined = syllables.join('');
+
+  let matchStart = -1;
+  let matchEnd = -1;
+  if (highlightEnabled && pattern) {
+    try {
+      const m = joined.match(new RegExp(`(${pattern})`, 'i'));
+      if (m && m.index !== undefined) {
+        matchStart = m.index;
+        matchEnd = m.index + m[0].length;
+      }
+    } catch {
+      // ignore invalid regex
+    }
+  }
+
+  let offset = 0;
+  return syllables.map((syl, idx) => {
+    const start = offset;
+    const end = offset + syl.length;
+    offset = end;
+
+    let html;
+    if (matchStart !== -1 && matchEnd > start && matchStart < end) {
+      const hStart = Math.max(0, matchStart - start);
+      const hEnd = Math.min(syl.length, matchEnd - start);
+      html =
+        escapeHTML(syl.slice(0, hStart)) +
+        `<mark>${escapeHTML(syl.slice(hStart, hEnd))}</mark>` +
+        escapeHTML(syl.slice(hEnd));
+    } else {
+      html = escapeHTML(syl);
+    }
+    return { syl, html, idx };
+  });
+}
+
+function renderInlineSyllablesHTML(wordObj, pattern, showSplits = true, highlightEnabled = true) {
+  const parts = buildHighlightedSyllables(wordObj, pattern, highlightEnabled);
+  if (!showSplits || parts.length <= 1) {
+    return highlightEnabled ? highlightWordHTML(wordObj.word, pattern) : escapeHTML(wordObj.word);
+  }
+  return parts
+    .map(
+      (p) =>
+        `<span class="syl-seg syl-c-${p.idx % 4}" data-syl-idx="${p.idx}">${p.html}</span>`
+    )
+    .join('<span class="syl-dot" aria-hidden="true">·</span>');
+}
+
+function formatSyllableBadge(count) {
+  const dots = '●'.repeat(Math.min(4, count));
+  return `${dots} ${count} ${count === 1 ? 'Syllable' : 'Syllables'}`;
+}
+
+function formatSyllableCompact(count) {
+  const dots = '●'.repeat(Math.min(4, count));
+  return `${dots} ${count} syl`;
 }
 
 function formatRateLabel(rate) {
@@ -153,6 +225,50 @@ function countLearnt() {
   return PHONICS_SOUNDS.filter((s) => isSoundLearnt(progressState, s.id)).length;
 }
 
+/**
+ * Render interactive large syllable buttons on flashcards (Say & Check / Review Test).
+ */
+function renderInteractiveSyllables(container, wordObj, pattern) {
+  const parts = buildHighlightedSyllables(wordObj, pattern, true);
+  container.innerHTML = '';
+
+  parts.forEach((p, idx) => {
+    if (idx > 0) {
+      const sep = document.createElement('span');
+      sep.className = 'syl-big-dot';
+      sep.setAttribute('aria-hidden', 'true');
+      sep.textContent = '·';
+      container.appendChild(sep);
+    }
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `syl-block syl-c-${idx % 4}`;
+    btn.dataset.sylIdx = String(idx);
+    btn.innerHTML = p.html;
+    btn.setAttribute('aria-label', `Hear syllable ${p.syl}`);
+    btn.addEventListener('click', () => {
+      container.querySelectorAll('.syl-block.is-active-syl').forEach((el) => el.classList.remove('is-active-syl'));
+      btn.classList.add('is-active-syl');
+      speakSingleSyllable(wordObj, idx).then(() => {
+        btn.classList.remove('is-active-syl');
+      });
+    });
+    container.appendChild(btn);
+  });
+}
+
+function animateSyllableStage(container, wordObj) {
+  const blocks = Array.from(container.querySelectorAll('.syl-block'));
+  speakWordBySyllables(wordObj, (step) => {
+    blocks.forEach((b) => b.classList.remove('is-active-syl', 'is-full-blend'));
+    if (typeof step === 'number' && blocks[step]) {
+      blocks[step].classList.add('is-active-syl');
+    } else if (step === 'full') {
+      blocks.forEach((b) => b.classList.add('is-full-blend'));
+    }
+  });
+}
+
 // ============================================================================
 // Navigation, Speed & Voice Header Sync
 // ============================================================================
@@ -162,7 +278,6 @@ function syncSpeedUI() {
   const speedPill = headerSelect.closest('.speed-pill');
   const speedIcon = $('speed-icon');
 
-  // Ensure custom slider rates appear cleanly in the header dropdown
   const presetValues = ['0.5', '0.65', '0.8', '0.95'];
   const customOpt = headerSelect.querySelector('option[data-custom="true"]');
   const matchingPreset = presetValues.find((v) => Math.abs(Number(v) - rate) < 0.01);
@@ -211,6 +326,8 @@ function updateHeaderBadges() {
 
   $('toggle-female-only').checked = Boolean(progressState.settings.femaleOnly);
   $('toggle-hide-highlight').checked = Boolean(progressState.settings.hideHardHighlight);
+  $('toggle-show-syllables').checked = progressState.settings.showSyllables !== false;
+  $('toggle-hard-syllables').checked = Boolean(progressState.settings.showHardSyllables);
 
   document.querySelectorAll('[data-tap-mode]').forEach((btn) => {
     btn.classList.toggle('is-active', btn.dataset.tapMode === progressState.settings.tapMode);
@@ -268,7 +385,7 @@ function populateVoiceSelect(voices) {
   const active = getActiveVoice();
   if (active) {
     select.value = active.voiceURI;
-    const shortName = active.name.split(' ')[0].slice(0, 11);
+    const shortName = active.name.split(' ')[0].slice(0, 9);
     const icon = isLikelyMaleVoice(active) ? '' : '👩 ';
     $('voice-badge-label').textContent = `${icon}${shortName}`;
   } else {
@@ -290,8 +407,9 @@ function renderActiveSoundBar() {
   $('bar-title').textContent = sound.title;
   $('bar-ipa').textContent = sound.ipa;
   $('bar-learnt-tag').hidden = !learnt;
-  $('bar-example').innerHTML = `e.g. <strong>${escapeHTML(firstWord.word)}</strong> ${firstWord.icon} · 10 practice words ready`;
+  $('bar-example').innerHTML = `e.g. <strong>${escapeHTML(firstWord.word)}</strong> ${firstWord.icon} · ${sound.words.length} practice words ready`;
   $('bar-hear-example').textContent = `Hear “${firstWord.word}”`;
+  $('bar-practice-btn').textContent = `Practice ${sound.words.length} Words →`;
 }
 
 function renderSoundsView() {
@@ -369,7 +487,7 @@ function renderSoundsView() {
 }
 
 // ============================================================================
-// VIEW 2: LEARN & QUIZ (ONE SOUND AT A TIME, 10 WORDS)
+// VIEW 2: LEARN & QUIZ (ONE SOUND AT A TIME, 20 WORDS + SYLLABLES)
 // ============================================================================
 function renderSoundPicker() {
   const grid = $('picker-grid');
@@ -384,12 +502,42 @@ function renderSoundPicker() {
     btn.addEventListener('click', () => {
       ui.selectedSoundId = sound.id;
       ui.previewSoundId = sound.id;
+      ui.syllableFilter = 'all';
       $('sound-picker-panel').hidden = true;
       $('btn-open-picker').setAttribute('aria-expanded', 'false');
       renderQuizView();
       speakPhonicSound(sound, progressState.settings.tapMode);
     });
     grid.appendChild(btn);
+  });
+}
+
+function getFilteredWordsForLearn(sound) {
+  return sound.words.filter((w) => {
+    const len = w.s ? w.s.length : 1;
+    if (ui.syllableFilter === '1') return len === 1;
+    if (ui.syllableFilter === '2') return len === 2;
+    if (ui.syllableFilter === '3+') return len >= 3;
+    return true;
+  });
+}
+
+function updateSyllableFilterCounts(sound) {
+  const c1 = sound.words.filter((w) => (w.s?.length || 1) === 1).length;
+  const c2 = sound.words.filter((w) => (w.s?.length || 1) === 2).length;
+  const c3 = sound.words.filter((w) => (w.s?.length || 1) >= 3).length;
+
+  const btns = $('syllable-filters').querySelectorAll('[data-syl-filter]');
+  btns.forEach((btn) => {
+    const f = btn.dataset.sylFilter;
+    btn.classList.toggle('is-active', f === ui.syllableFilter);
+    if (f === 'all') btn.textContent = `All (${sound.words.length})`;
+    else if (f === '1') btn.textContent = `● 1 Syl (${c1})`;
+    else if (f === '2') btn.textContent = `●● 2 Syl (${c2})`;
+    else if (f === '3+') {
+      btn.textContent = `●●● 3+ Syl (${c3})`;
+      btn.hidden = c3 === 0;
+    }
   });
 }
 
@@ -410,7 +558,7 @@ function renderQuizView() {
   $('hero-grapheme').textContent = sound.grapheme;
   $('quiz-heading').textContent = `${sound.title} sound`;
   $('hero-ipa').textContent = sound.ipa;
-  $('hero-hint').textContent = `${sound.hint} Practise all ${sound.words.length} words below.`;
+  $('hero-hint').textContent = `${sound.hint} ${sound.words.length} words with 1, 2 & 3+ syllable breakdowns.`;
 
   // Mode pills
   document.querySelectorAll('[data-lesson-mode]').forEach((btn) => {
@@ -424,6 +572,7 @@ function renderQuizView() {
   $('lesson-hero').hidden = ui.lessonMode !== 'learn';
 
   if (ui.lessonMode === 'learn') {
+    updateSyllableFilterCounts(sound);
     renderLearnWordsGrid(sound);
   } else if (ui.lessonMode === 'read-quiz') {
     startReadQuiz(sound);
@@ -437,56 +586,111 @@ function renderQuizView() {
 function renderLearnWordsGrid(sound) {
   const grid = $('words-grid');
   grid.innerHTML = '';
+  const showSplits = progressState.settings.showSyllables !== false;
+  const words = getFilteredWordsForLearn(sound);
 
-  sound.words.forEach((item) => {
-    const card = document.createElement('button');
-    card.type = 'button';
+  if (words.length === 0) {
+    grid.innerHTML = `<p class="section-lead">No words in this syllable group for “${escapeHTML(sound.grapheme)}”.</p>`;
+    return;
+  }
+
+  words.forEach((item) => {
+    const sylCount = item.s ? item.s.length : 1;
+    const card = document.createElement('div');
     card.className = 'word-card';
-    card.setAttribute('aria-label', `Hear word ${item.word}`);
+    card.setAttribute('role', 'button');
+    card.setAttribute('tabindex', '0');
+    card.setAttribute('aria-label', `Hear word ${item.word}, ${sylCount} ${sylCount === 1 ? 'syllable' : 'syllables'}`);
+
+    const soundOutBtnHtml =
+      sylCount > 1
+        ? `<button type="button" class="word-syl-btn" data-action="sound-out" aria-label="Sound out ${escapeHTML(item.word)} by syllables">🧩 Sound Out</button>`
+        : `<span class="word-audio-hint">🔊 Tap to hear</span>`;
+
     card.innerHTML = `
+      <span class="word-syl-tag syl-tag-${Math.min(4, sylCount)}">${formatSyllableCompact(sylCount)}</span>
       <div class="word-icon-frame" aria-hidden="true">${item.icon}</div>
-      <div class="word-text">${highlightWordHTML(item.word, sound.pattern)}</div>
-      <div class="word-audio-hint">🔊 Tap to hear</div>
+      <div class="word-text">${renderInlineSyllablesHTML(item, sound.pattern, showSplits, true)}</div>
+      ${soundOutBtnHtml}
     `;
-    card.addEventListener('click', () => {
+
+    const playWhole = () => {
       ui.readingAllCancelToken++;
       grid.querySelectorAll('.word-card.is-speaking').forEach((c) => c.classList.remove('is-speaking'));
       card.classList.add('is-speaking');
       speakBritish(item.tts || item.word).then(() => {
         card.classList.remove('is-speaking');
       });
+    };
+
+    card.addEventListener('click', (e) => {
+      if (e.target.closest('[data-action="sound-out"]')) return;
+      playWhole();
     });
+    card.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        playWhole();
+      }
+    });
+
+    const soundOutBtn = card.querySelector('[data-action="sound-out"]');
+    if (soundOutBtn) {
+      soundOutBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        ui.readingAllCancelToken++;
+        grid.querySelectorAll('.word-card.is-speaking').forEach((c) => c.classList.remove('is-speaking'));
+        card.classList.add('is-speaking');
+        const segs = Array.from(card.querySelectorAll('.syl-seg'));
+        speakWordBySyllables(item, (step) => {
+          segs.forEach((s) => s.classList.remove('is-active-syl'));
+          if (typeof step === 'number' && segs[step]) {
+            segs[step].classList.add('is-active-syl');
+          } else if (step === 'done') {
+            card.classList.remove('is-speaking');
+          }
+        });
+      });
+    }
+
     grid.appendChild(card);
   });
 }
 
-async function readAllTenWords() {
+async function readAllShownWords() {
   const sound = getSoundById(ui.selectedSoundId);
+  const words = getFilteredWordsForLearn(sound);
   const myToken = ++ui.readingAllCancelToken;
   const cards = Array.from($('words-grid').querySelectorAll('.word-card'));
 
-  for (let i = 0; i < sound.words.length; i++) {
+  for (let i = 0; i < words.length; i++) {
     if (ui.readingAllCancelToken !== myToken) return;
     cards.forEach((c) => c.classList.remove('is-speaking'));
     if (cards[i]) {
       cards[i].classList.add('is-speaking');
       cards[i].scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
-    await speakBritish(sound.words[i].tts || sound.words[i].word);
+    await speakBritish(words[i].tts || words[i].word);
     if (ui.readingAllCancelToken !== myToken) return;
     await new Promise((r) => setTimeout(r, 420));
   }
   cards.forEach((c) => c.classList.remove('is-speaking'));
 }
 
-// --- SUB-MODE B: SAY & CHECK QUIZ (10 words) ---
+// --- SUB-MODE B: SAY & CHECK QUIZ (10 non-repeating words from 20-word bank) ---
 function startReadQuiz(sound) {
+  const pick = pickNonRepeatingWords(progressState, sound.id, 'read-quiz', sound.words, 10);
   ui.readQuiz = {
-    words: shuffle(sound.words),
+    words: pick.words,
     index: 0,
-    results: Array(sound.words.length).fill(null),
+    results: Array(pick.words.length).fill(null),
     missed: [],
+    remainingFresh: pick.remainingFresh,
+    totalBank: pick.totalBank,
   };
+  $('read-pool-badge').textContent = pick.remainingFresh > 0
+    ? `10 fresh · ${pick.remainingFresh} more unseen`
+    : `10 of ${pick.totalBank} words`;
   $('read-flashcard').hidden = false;
   $('read-quiz-complete').hidden = true;
   renderReadQuizStep();
@@ -515,10 +719,21 @@ function renderReadQuizStep() {
   }
 
   const item = q.words[q.index];
+  const sylCount = item.s ? item.s.length : 1;
   $('read-quiz-counter').textContent = `Word ${q.index + 1} of ${q.words.length}`;
+
+  const badge = $('read-syl-badge');
+  badge.textContent = formatSyllableBadge(sylCount);
+  badge.className = `syl-count-pill syl-tag-${Math.min(4, sylCount)}`;
+
   $('read-card-icon').textContent = item.icon;
-  $('read-card-word').innerHTML = highlightWordHTML(item.word, sound.pattern);
+  renderInteractiveSyllables($('read-card-syllables'), item, sound.pattern);
   $('read-hint-grapheme').textContent = sound.grapheme;
+  $('btn-read-sound-out').hidden = sylCount <= 1;
+  $('read-card-prompt').textContent =
+    sylCount > 1
+      ? `This word has ${sylCount} syllables. Tap each syllable block to practise blending, or read the full word aloud!`
+      : 'Ask her to read this 1-syllable word aloud, then tap to check the British pronunciation.';
 }
 
 function gradeReadQuiz(passed) {
@@ -550,9 +765,10 @@ function finishReadQuiz(sound) {
   box.hidden = false;
 
   const alreadyLearnt = isSoundLearnt(progressState, sound.id);
+  const nextLabel = q.remainingFresh > 0 ? `↻ Next ${q.remainingFresh} New Words` : '↻ New 10-Word Round';
   const missedHtml = q.missed.length
     ? `<p class="complete-sub">Words to practise again:</p>
-       <div class="retry-list">${q.missed.map((m) => `<span class="retry-chip">${m.icon} ${escapeHTML(m.word)}</span>`).join('')}</div>`
+       <div class="retry-list">${q.missed.map((m) => `<span class="retry-chip">${m.icon} ${escapeHTML((m.s || [m.word]).join('·'))}</span>`).join('')}</div>`
     : `<p class="complete-sub">Amazing! She pronounced all ${total} “${escapeHTML(sound.grapheme)}” words clearly.</p>`;
 
   box.innerHTML = `
@@ -563,7 +779,7 @@ function finishReadQuiz(sound) {
       <button type="button" class="btn btn-got-it" id="btn-complete-mark-learnt">
         ${alreadyLearnt ? '✓ Marked as Learnt' : `☑ Mark “${escapeHTML(sound.grapheme)}” as Learnt`}
       </button>
-      <button type="button" class="btn btn-soft" id="btn-complete-retry">↻ Quiz Again</button>
+      <button type="button" class="btn btn-soft" id="btn-complete-retry">${nextLabel}</button>
       <button type="button" class="btn btn-primary" id="btn-complete-next-sound">Next Sound →</button>
     </div>
   `;
@@ -579,17 +795,23 @@ function finishReadQuiz(sound) {
   $('btn-complete-next-sound').addEventListener('click', () => stepSound(1));
 }
 
-// --- SUB-MODE C: LISTEN & TAP QUIZ (Pictures + Words) ---
+// --- SUB-MODE C: LISTEN & TAP QUIZ (Pictures + Words, 10 non-repeating words) ---
 function startListenQuiz(sound) {
+  const pick = pickNonRepeatingWords(progressState, sound.id, 'listen-quiz', sound.words, 10);
   ui.listenQuiz = {
-    words: shuffle(sound.words),
+    words: pick.words,
     index: 0,
-    results: Array(sound.words.length).fill(null),
+    results: Array(pick.words.length).fill(null),
     firstTryCorrect: 0,
     hadMistakeOnCurrent: false,
     locked: false,
     choices: [],
+    remainingFresh: pick.remainingFresh,
+    totalBank: pick.totalBank,
   };
+  $('listen-pool-badge').textContent = pick.remainingFresh > 0
+    ? `10 fresh · ${pick.remainingFresh} more unseen`
+    : `10 of ${pick.totalBank} words`;
   $('listen-prompt-box').hidden = false;
   $('listen-choices-grid').hidden = false;
   $('listen-quiz-complete').hidden = true;
@@ -614,10 +836,12 @@ function renderListenQuizStep(autoSpeak = true) {
   q.choices = shuffle([target, ...distractors]);
 
   $('listen-quiz-counter').textContent = `Word ${q.index + 1} of ${q.words.length}`;
+  $('btn-listen-sound-out').hidden = (target.s?.length || 1) <= 1;
   const fb = $('listen-feedback');
   fb.textContent = 'Listen carefully and tap the matching picture!';
   fb.className = 'listen-feedback';
 
+  const showSplits = progressState.settings.showSyllables !== false;
   const grid = $('listen-choices-grid');
   grid.innerHTML = '';
 
@@ -627,7 +851,7 @@ function renderListenQuizStep(autoSpeak = true) {
     btn.className = `choice-card${ui.hideListenWords ? ' hide-word' : ''}`;
     btn.innerHTML = `
       <span class="choice-icon" aria-hidden="true">${choice.icon}</span>
-      <span class="choice-word">${highlightWordHTML(choice.word, sound.pattern)}</span>
+      <span class="choice-word">${renderInlineSyllablesHTML(choice, sound.pattern, showSplits, true)}</span>
     `;
     btn.addEventListener('click', () => handleListenChoice(btn, choice, target));
     grid.appendChild(btn);
@@ -656,7 +880,8 @@ function handleListenChoice(btn, choice, target) {
     } else {
       q.results[q.index] = 'retry';
     }
-    fb.textContent = `Well done! That is “${target.word}” ${target.icon}`;
+    const splitLabel = (target.s || [target.word]).join(' · ');
+    fb.textContent = `Well done! That is “${splitLabel}” ${target.icon}`;
     fb.className = 'listen-feedback is-good';
     playChime('success');
 
@@ -688,15 +913,17 @@ function finishListenQuiz(sound) {
   box.hidden = false;
 
   const alreadyLearnt = isSoundLearnt(progressState, sound.id);
+  const nextLabel = q.remainingFresh > 0 ? `↻ Next ${q.remainingFresh} New Words` : '↻ New 10-Word Round';
 
   box.innerHTML = `
     <div class="complete-stars" aria-hidden="true">${q.firstTryCorrect >= 8 ? '🌟🌟🌟' : q.firstTryCorrect >= 5 ? '🌟🌟' : '🌟'}</div>
     <h3 class="complete-title">Brilliant Listening! ${q.firstTryCorrect} / ${total} First Try</h3>
-    <p class="complete-sub">She completed all ${total} words for the “${escapeHTML(sound.grapheme)}” sound.</p>
+    <p class="complete-sub">She completed 10 words for “${escapeHTML(sound.grapheme)}”. ${q.remainingFresh > 0 ? `${q.remainingFresh} brand-new words are ready for the next round!` : 'All 20 words covered!'}</p>
     <div class="complete-actions">
       <button type="button" class="btn btn-got-it" id="btn-listen-mark-learnt">
         ${alreadyLearnt ? '✓ Marked as Learnt' : `☑ Mark “${escapeHTML(sound.grapheme)}” as Learnt`}
       </button>
+      <button type="button" class="btn btn-soft" id="btn-listen-next-round">${nextLabel}</button>
       <button type="button" class="btn btn-soft" id="btn-listen-try-hard">📝 Try Words Only (Hard)</button>
       <button type="button" class="btn btn-primary" id="btn-listen-next">Next Sound →</button>
     </div>
@@ -709,6 +936,7 @@ function finishListenQuiz(sound) {
     $('btn-listen-mark-learnt').textContent = '✓ Marked as Learnt';
     showToast(`Saved “${sound.grapheme}” to her checklist!`);
   });
+  $('btn-listen-next-round').addEventListener('click', () => startListenQuiz(sound));
   $('btn-listen-try-hard').addEventListener('click', () => {
     ui.lessonMode = 'word-listen-quiz';
     renderQuizView();
@@ -716,16 +944,19 @@ function finishListenQuiz(sound) {
   $('btn-listen-next').addEventListener('click', () => stepSound(1));
 }
 
-// --- SUB-MODE D: WORDS ONLY LISTENING QUIZ (HARD — NO PICTURES, ENGLISH TEXT ONLY) ---
+// --- SUB-MODE D: WORDS ONLY LISTENING QUIZ (HARD — NO PICTURES, 10 NON-REPEATING) ---
 function startWordListenQuiz(sound) {
+  const pick = pickNonRepeatingWords(progressState, sound.id, 'word-listen-quiz', sound.words, 10);
   ui.wordListenQuiz = {
-    words: shuffle(sound.words),
+    words: pick.words,
     index: 0,
-    results: Array(sound.words.length).fill(null),
+    results: Array(pick.words.length).fill(null),
     firstTryCorrect: 0,
     hadMistakeOnCurrent: false,
     locked: false,
     choices: [],
+    remainingFresh: pick.remainingFresh,
+    totalBank: pick.totalBank,
   };
   $('word-listen-prompt-box').hidden = false;
   $('word-listen-choices-grid').hidden = false;
@@ -737,6 +968,7 @@ function renderWordListenChoices(sound) {
   const q = ui.wordListenQuiz;
   const target = q.words[q.index];
   const hideHighlight = Boolean(progressState.settings.hideHardHighlight);
+  const showHardSyl = Boolean(progressState.settings.showHardSyllables);
   const grid = $('word-listen-choices-grid');
   grid.innerHTML = '';
 
@@ -744,9 +976,7 @@ function renderWordListenChoices(sound) {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'word-only-card';
-    btn.innerHTML = hideHighlight
-      ? escapeHTML(choice.word)
-      : highlightWordHTML(choice.word, sound.pattern);
+    btn.innerHTML = renderInlineSyllablesHTML(choice, sound.pattern, showHardSyl, !hideHighlight);
     btn.addEventListener('click', () => handleWordListenChoice(btn, choice, target));
     grid.appendChild(btn);
   });
@@ -770,6 +1000,7 @@ function renderWordListenStep(autoSpeak = true) {
   q.choices = shuffle([target, ...distractors]);
 
   $('word-listen-counter').textContent = `Word ${q.index + 1} of ${q.words.length}`;
+  $('btn-word-listen-sound-out').hidden = (target.s?.length || 1) <= 1;
   const fb = $('word-listen-feedback');
   fb.textContent = 'No pictures! Listen carefully and tap the matching English word.';
   fb.className = 'listen-feedback';
@@ -799,7 +1030,9 @@ function handleWordListenChoice(btn, choice, target) {
     } else {
       q.results[q.index] = 'retry';
     }
-    fb.textContent = `Spot on! That word is “${target.word}”.`;
+    const splitLabel = (target.s || [target.word]).join(' · ');
+    const sylCount = target.s ? target.s.length : 1;
+    fb.textContent = `Spot on! “${splitLabel}” (${sylCount} ${sylCount === 1 ? 'syllable' : 'syllables'}).`;
     fb.className = 'listen-feedback is-good';
     playChime('success');
 
@@ -831,16 +1064,17 @@ function finishWordListenQuiz(sound) {
   box.hidden = false;
 
   const alreadyLearnt = isSoundLearnt(progressState, sound.id);
+  const nextLabel = q.remainingFresh > 0 ? `↻ Next ${q.remainingFresh} New Words` : '↻ Play Fresh 10-Word Round';
 
   box.innerHTML = `
     <div class="complete-stars" aria-hidden="true">${q.firstTryCorrect >= 8 ? '🏆🌟🌟' : q.firstTryCorrect >= 5 ? '🌟🌟' : '🌟'}</div>
     <h3 class="complete-title">Words-Only Challenge Complete! ${q.firstTryCorrect} / ${total} First Try</h3>
-    <p class="complete-sub">Fantastic reading! She matched all ${total} “${escapeHTML(sound.grapheme)}” words with no picture clues.</p>
+    <p class="complete-sub">Fantastic reading! ${q.remainingFresh > 0 ? `${q.remainingFresh} brand-new “${escapeHTML(sound.grapheme)}” words are waiting in the next round.` : `All ${q.totalBank} “${escapeHTML(sound.grapheme)}” words practised!`}</p>
     <div class="complete-actions">
       <button type="button" class="btn btn-got-it" id="btn-word-listen-mark-learnt">
         ${alreadyLearnt ? '✓ Marked as Learnt' : `☑ Mark “${escapeHTML(sound.grapheme)}” as Learnt`}
       </button>
-      <button type="button" class="btn btn-soft" id="btn-word-listen-retry">↻ Play Hard Quiz Again</button>
+      <button type="button" class="btn btn-soft" id="btn-word-listen-retry">${nextLabel}</button>
       <button type="button" class="btn btn-primary" id="btn-word-listen-next">Next Sound →</button>
     </div>
   `;
@@ -861,6 +1095,7 @@ function stepSound(delta) {
   const nextIdx = (idx + delta + PHONICS_SOUNDS.length) % PHONICS_SOUNDS.length;
   ui.selectedSoundId = PHONICS_SOUNDS[nextIdx].id;
   ui.previewSoundId = ui.selectedSoundId;
+  ui.syllableFilter = 'all';
   renderQuizView();
 }
 
@@ -985,12 +1220,11 @@ function startParentReviewTest() {
 
   const pool = [];
   const shuffledSounds = shuffle(learntSounds);
-  const perSound = Math.max(1, Math.ceil(10 / shuffledSounds.length));
+  const perSound = Math.max(1, Math.ceil(12 / shuffledSounds.length));
 
   shuffledSounds.forEach((sound) => {
-    shuffle(sound.words)
-      .slice(0, perSound)
-      .forEach((w) => pool.push({ sound, word: w.word, icon: w.icon, tts: w.tts }));
+    const pick = pickNonRepeatingWords(progressState, sound.id, 'review-test', sound.words, perSound);
+    pick.words.forEach((w) => pool.push({ sound, wordObj: w }));
   });
 
   const selectedItems = shuffle(pool).slice(0, Math.min(12, Math.max(10, learntSounds.length)));
@@ -1006,7 +1240,7 @@ function startParentReviewTest() {
   $('review-test-panel').hidden = false;
   $('review-flashcard').hidden = false;
   $('review-complete-card').hidden = true;
-  $('review-test-subtitle').textContent = `Testing ${selectedItems.length} words from her ${learntSounds.length} learnt sound${learntSounds.length === 1 ? '' : 's'}.`;
+  $('review-test-subtitle').textContent = `Testing ${selectedItems.length} fresh words from her ${learntSounds.length} learnt sound${learntSounds.length === 1 ? '' : 's'}.`;
   $('review-test-panel').scrollIntoView({ behavior: 'smooth', block: 'start' });
   renderReviewStep();
 }
@@ -1021,12 +1255,21 @@ function renderReviewStep() {
   }
 
   const entry = r.items[r.index];
+  const sylCount = entry.wordObj.s ? entry.wordObj.s.length : 1;
+
   $('review-counter').textContent = `Word ${r.index + 1} of ${r.items.length}`;
   $('review-sound-pill').textContent = `Sound: ${entry.sound.grapheme} (${entry.sound.title})`;
+
+  const sylBadge = $('review-syl-badge');
+  sylBadge.textContent = formatSyllableBadge(sylCount);
+  sylBadge.className = `syl-count-pill syl-tag-${Math.min(4, sylCount)}`;
+
   const iconEl = $('review-card-icon');
-  iconEl.textContent = entry.icon;
+  iconEl.textContent = entry.wordObj.icon;
   iconEl.hidden = ui.reviewTextOnly;
-  $('review-card-word').innerHTML = highlightWordHTML(entry.word, entry.sound.pattern);
+
+  renderInteractiveSyllables($('review-card-syllables'), entry.wordObj, entry.sound.pattern);
+  $('btn-review-sound-out').hidden = sylCount <= 1;
 }
 
 function gradeReviewStep(remembered) {
@@ -1068,7 +1311,7 @@ function finishParentReview() {
     ${needHtml}
     <div class="complete-actions">
       ${needSounds.length ? `<button type="button" class="btn btn-try-again" id="btn-review-uncheck">Untick Sounds Needing Practice</button>` : ''}
-      <button type="button" class="btn btn-soft" id="btn-review-again">↻ Test Again</button>
+      <button type="button" class="btn btn-soft" id="btn-review-again">↻ Test Fresh Words</button>
       <button type="button" class="btn btn-primary" id="btn-review-done">Done</button>
     </div>
   `;
@@ -1106,7 +1349,7 @@ function wireEvents() {
   document.querySelectorAll('[data-speed-preset]').forEach((btn) => {
     btn.addEventListener('click', () => {
       applySpeechRate(Number(btn.dataset.speedPreset), true);
-      speakBritish('food');
+      speakBritish('balloon');
     });
   });
 
@@ -1142,7 +1385,7 @@ function wireEvents() {
   });
 
   $('btn-test-voice').addEventListener('click', () => {
-    speakBritish('food. moon. spoon.');
+    speakBritish('food. balloon. kangaroo.');
   });
 
   document.querySelectorAll('[data-tap-mode]').forEach((btn) => {
@@ -1173,6 +1416,7 @@ function wireEvents() {
   $('bar-practice-btn').addEventListener('click', () => {
     ui.selectedSoundId = ui.previewSoundId;
     ui.lessonMode = 'learn';
+    ui.syllableFilter = 'all';
     switchView('quiz');
   });
 
@@ -1210,16 +1454,38 @@ function wireEvents() {
     const sound = getSoundById(ui.selectedSoundId);
     speakPhonicSound(sound, progressState.settings.tapMode);
   });
-  $('btn-read-all-10').addEventListener('click', readAllTenWords);
+  $('btn-read-all-words').addEventListener('click', readAllShownWords);
   $('btn-start-quiz-cta').addEventListener('click', () => {
     ui.lessonMode = 'read-quiz';
     renderQuizView();
+  });
+
+  // Syllable filters & toggle in Learn mode
+  $('syllable-filters').querySelectorAll('[data-syl-filter]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      ui.syllableFilter = btn.dataset.sylFilter;
+      const sound = getSoundById(ui.selectedSoundId);
+      updateSyllableFilterCounts(sound);
+      renderLearnWordsGrid(sound);
+    });
+  });
+
+  $('toggle-show-syllables').addEventListener('change', (e) => {
+    progressState.settings.showSyllables = e.target.checked;
+    saveProgress(progressState);
+    if (ui.view === 'quiz' && ui.lessonMode === 'learn') {
+      renderLearnWordsGrid(getSoundById(ui.selectedSoundId));
+    }
   });
 
   // Read & Say Quiz controls
   $('btn-read-hear-word').addEventListener('click', () => {
     const item = ui.readQuiz.words[ui.readQuiz.index];
     if (item) speakBritish(item.tts || item.word);
+  });
+  $('btn-read-sound-out').addEventListener('click', () => {
+    const item = ui.readQuiz.words[ui.readQuiz.index];
+    if (item) animateSyllableStage($('read-card-syllables'), item);
   });
   $('btn-read-hear-sound').addEventListener('click', () => {
     const sound = getSoundById(ui.selectedSoundId);
@@ -1232,6 +1498,10 @@ function wireEvents() {
   $('btn-listen-replay').addEventListener('click', () => {
     const item = ui.listenQuiz.words[ui.listenQuiz.index];
     if (item) speakBritish(item.tts || item.word);
+  });
+  $('btn-listen-sound-out').addEventListener('click', () => {
+    const item = ui.listenQuiz.words[ui.listenQuiz.index];
+    if (item) speakWordBySyllables(item);
   });
   $('btn-listen-slower').addEventListener('click', () => {
     const item = ui.listenQuiz.words[ui.listenQuiz.index];
@@ -1249,9 +1519,20 @@ function wireEvents() {
     const item = ui.wordListenQuiz.words[ui.wordListenQuiz.index];
     if (item) speakBritish(item.tts || item.word);
   });
+  $('btn-word-listen-sound-out').addEventListener('click', () => {
+    const item = ui.wordListenQuiz.words[ui.wordListenQuiz.index];
+    if (item) speakWordBySyllables(item);
+  });
   $('btn-word-listen-slower').addEventListener('click', () => {
     const item = ui.wordListenQuiz.words[ui.wordListenQuiz.index];
     if (item) speakBritish(item.tts || item.word, { rate: clampSpeechRate(getSpeechRate() - 0.12) });
+  });
+  $('toggle-hard-syllables').addEventListener('change', (e) => {
+    progressState.settings.showHardSyllables = e.target.checked;
+    saveProgress(progressState);
+    if (ui.view === 'quiz' && ui.lessonMode === 'word-listen-quiz' && ui.wordListenQuiz.index < ui.wordListenQuiz.words.length) {
+      renderWordListenChoices(getSoundById(ui.selectedSoundId));
+    }
   });
   $('toggle-hide-highlight').addEventListener('change', (e) => {
     progressState.settings.hideHardHighlight = e.target.checked;
@@ -1281,8 +1562,12 @@ function wireEvents() {
     }
   });
   $('btn-review-hear').addEventListener('click', () => {
-    const item = ui.reviewTest.items[ui.reviewTest.index];
-    if (item) speakBritish(item.tts || item.word);
+    const entry = ui.reviewTest.items[ui.reviewTest.index];
+    if (entry) speakBritish(entry.wordObj.tts || entry.wordObj.word);
+  });
+  $('btn-review-sound-out').addEventListener('click', () => {
+    const entry = ui.reviewTest.items[ui.reviewTest.index];
+    if (entry) animateSyllableStage($('review-card-syllables'), entry.wordObj);
   });
   $('btn-review-remembered').addEventListener('click', () => gradeReviewStep(true));
   $('btn-review-needs-work').addEventListener('click', () => gradeReviewStep(false));
@@ -1311,6 +1596,7 @@ function wireEvents() {
       const text = await file.text();
       const restored = parseImportedProgress(text);
       progressState.learnt = restored.learnt;
+      progressState.seenWords = restored.seenWords;
       progressState.settings = restored.settings;
       saveProgress(progressState);
       setSpeechRate(progressState.settings.speechRate);

@@ -1,17 +1,21 @@
 /**
  * Persistent Learning Progress Store (iPad Safari localStorage + Backup/Restore)
+ * Also tracks recently quizzed words per sound & mode so back-to-back quizzes never repeat.
  */
 
 const STORAGE_KEY = 'little_owl_phonics_uk_v1';
 
 const DEFAULT_STATE = {
   learnt: {},        // { [soundId]: { learntAt: ISOString, lastTestedAt?: ISOString, bestScore?: number } }
+  seenWords: {},     // { [`${soundId}:${mode}`]: string[] } — anti-repeat quiz word tracker
   settings: {
     speechRate: 0.65,
     voiceURI: '',
     tapMode: 'sound-word',
     femaleOnly: true,
     hideHardHighlight: false,
+    showSyllables: true,
+    showHardSyllables: false,
     prefsVersion: 2,
   },
 };
@@ -30,7 +34,6 @@ export function loadProgress() {
       ...prevSettings,
     };
 
-    // Migrate v1 users to slower 0.65x default and re-select female UK voice
     if (!prevSettings.prefsVersion || prevSettings.prefsVersion < 2) {
       mergedSettings.speechRate = 0.65;
       mergedSettings.femaleOnly = true;
@@ -40,6 +43,7 @@ export function loadProgress() {
 
     return {
       learnt: parsed && typeof parsed.learnt === 'object' && parsed.learnt !== null ? parsed.learnt : {},
+      seenWords: parsed && typeof parsed.seenWords === 'object' && parsed.seenWords !== null ? parsed.seenWords : {},
       settings: mergedSettings,
     };
   } catch {
@@ -90,6 +94,65 @@ export function recordQuizResult(state, soundId, score, total) {
   saveProgress(state);
 }
 
+function shuffleArr(arr) {
+  const copy = [...arr];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+/**
+ * Pick `count` words from `allWords` (20 words per sound), strictly preferring unseen words first
+ * so doing 2 quizzes in a row has ZERO repeated words!
+ */
+export function pickNonRepeatingWords(state, soundId, mode, allWords, count = 10) {
+  if (!state.seenWords || typeof state.seenWords !== 'object') {
+    state.seenWords = {};
+  }
+  const key = `${soundId}:${mode}`;
+  const validSet = new Set(allWords.map((w) => w.word));
+  const prevSeen = Array.isArray(state.seenWords[key])
+    ? state.seenWords[key].filter((w) => validSet.has(w))
+    : [];
+
+  const seenSet = new Set(prevSeen);
+  const unseen = allWords.filter((w) => !seenSet.has(w.word));
+
+  let picked = [];
+  let nextSeen = [];
+
+  if (unseen.length >= count) {
+    picked = shuffleArr(unseen).slice(0, count);
+    nextSeen = [...prevSeen, ...picked.map((w) => w.word)];
+  } else {
+    // Use all remaining unseen words, then start a fresh cycle avoiding the immediately previous batch
+    const freshFirst = shuffleArr(unseen);
+    const needed = count - freshFirst.length;
+    const freshNames = new Set(freshFirst.map((w) => w.word));
+    const pool = allWords.filter((w) => !freshNames.has(w.word));
+    const refill = shuffleArr(pool).slice(0, needed);
+    picked = [...freshFirst, ...refill];
+    nextSeen = refill.map((w) => w.word);
+  }
+
+  // If all words in the 20-word bank have now been seen, mark full cycle cleanly
+  if (nextSeen.length >= allWords.length) {
+    state.seenWords[key] = [];
+  } else {
+    state.seenWords[key] = nextSeen;
+  }
+  saveProgress(state);
+
+  const remainingAfter = Math.max(0, allWords.length - state.seenWords[key].length);
+  return {
+    words: picked,
+    remainingFresh: remainingAfter === allWords.length ? 0 : remainingAfter,
+    totalBank: allWords.length,
+  };
+}
+
 export function formatShortDate(iso) {
   if (!iso) return '';
   try {
@@ -103,7 +166,7 @@ export function formatShortDate(iso) {
 export function exportProgressJSON(state) {
   const payload = {
     app: 'Little Owl Phonics UK',
-    version: 2,
+    version: 3,
     exportedAt: new Date().toISOString(),
     ...state,
   };
@@ -117,6 +180,7 @@ export function parseImportedProgress(text) {
   }
   return {
     learnt: parsed.learnt,
+    seenWords: parsed.seenWords && typeof parsed.seenWords === 'object' ? parsed.seenWords : {},
     settings: {
       ...DEFAULT_STATE.settings,
       ...(parsed.settings && typeof parsed.settings === 'object' ? parsed.settings : {}),
@@ -127,5 +191,6 @@ export function parseImportedProgress(text) {
 
 export function resetAllProgress(state) {
   state.learnt = {};
+  state.seenWords = {};
   saveProgress(state);
 }

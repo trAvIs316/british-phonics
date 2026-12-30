@@ -1,5 +1,5 @@
 /**
- * British English (en-GB) Female Speech Engine & Gentle Audio Feedback
+ * British English (en-GB) Female Speech Engine, Syllable-by-Syllable Playback & Audio Chimes
  * Prioritises British female voices (Serena, Kate, Martha, Stephanie, Google UK Female, etc.)
  * and provides smooth multi-speed playback tuned for iPad Safari.
  */
@@ -89,6 +89,28 @@ export const SPEED_PRESETS = [
   { value: 0.8, label: '0.8x', name: 'Medium' },
   { value: 0.95, label: '1.0x', name: 'Normal' },
 ];
+
+const SYLLABLE_TTS_MAP = {
+  ple: 'pull',
+  ble: 'bull',
+  tle: 'tull',
+  dle: 'dull',
+  gle: 'gull',
+  kle: 'kull',
+  zle: 'zull',
+  fle: 'full',
+  cle: 'kull',
+  sle: 'sull',
+  tion: 'shun',
+  sion: 'zhun',
+  ture: 'cher',
+  a: 'uh',
+  e: 'eh',
+  i: 'ih',
+  o: 'oh',
+  u: 'uh',
+  y: 'ee',
+};
 
 let cachedVoices = [];
 let selectedVoiceURI = '';
@@ -220,7 +242,6 @@ export function initSpeech(onVoicesReady) {
   };
   refresh();
   window.speechSynthesis.onvoiceschanged = refresh;
-  // iPadOS Safari sometimes populates voices shortly after initial load
   setTimeout(refresh, 350);
   setTimeout(refresh, 1200);
 }
@@ -231,6 +252,17 @@ export function stopSpeaking() {
     window.speechSynthesis.cancel();
   }
   activeUtteranceRef = null;
+}
+
+/**
+ * Convert an isolated syllable into a British-TTS-friendly string so Safari never spells letters out.
+ */
+export function getSyllableTTSText(wordObj, index) {
+  if (wordObj?.ts && wordObj.ts[index]) return wordObj.ts[index];
+  const raw = (wordObj?.s?.[index] || '').toLowerCase();
+  if (!raw) return '';
+  if (SYLLABLE_TTS_MAP[raw]) return SYLLABLE_TTS_MAP[raw];
+  return raw;
 }
 
 /**
@@ -284,7 +316,6 @@ export function speakBritish(text, options = {}) {
       utter.onend = () => done(true);
       utter.onerror = () => done(false);
 
-      // Safety timeout scaled for slower speech rates
       const timeoutMs = Math.max(4000, Math.round((text.length * 260) / Math.max(0.45, utter.rate)));
       setTimeout(() => done(true), timeoutMs);
 
@@ -296,13 +327,58 @@ export function speakBritish(text, options = {}) {
       }
     };
 
-    // Small delay after cancel prevents iPad Safari swallowing the next utterance
     if (wasSpeaking) {
       setTimeout(run, 50);
     } else {
       run();
     }
   });
+}
+
+/**
+ * Speak a single tapped syllable chunk clearly.
+ */
+export async function speakSingleSyllable(wordObj, index) {
+  const text = getSyllableTTSText(wordObj, index);
+  if (!text) return;
+  await speakBritish(text, { rate: clampSpeechRate(speechRate * 0.92), pitch: 1.06 });
+}
+
+/**
+ * Speak a word syllable by syllable with clear pauses, then blend into the full word.
+ * Calls onStep(syllableIndex | 'full' | 'done') so the UI can highlight each syllable live!
+ */
+export async function speakWordBySyllables(wordObj, onStep) {
+  if (!wordObj) return;
+  const syllables = wordObj.s || [wordObj.word];
+  const myToken = ++speechSequenceToken;
+
+  if (syllables.length <= 1) {
+    onStep?.(0);
+    await speakBritish(wordObj.tts || wordObj.word, { rate: speechRate, _keepToken: true });
+    if (myToken === speechSequenceToken) onStep?.('done');
+    return;
+  }
+
+  const sylRate = clampSpeechRate(speechRate * 0.92);
+  const gapMs = speechRate <= 0.65 ? 360 : 270;
+
+  for (let i = 0; i < syllables.length; i++) {
+    if (myToken !== speechSequenceToken) return;
+    onStep?.(i);
+    const ttsChunk = getSyllableTTSText(wordObj, i);
+    await speakBritish(ttsChunk, { rate: sylRate, pitch: 1.06, _keepToken: true });
+    if (myToken !== speechSequenceToken) return;
+    await new Promise((r) => setTimeout(r, gapMs));
+  }
+
+  if (myToken !== speechSequenceToken) return;
+  await new Promise((r) => setTimeout(r, 140));
+  if (myToken !== speechSequenceToken) return;
+
+  onStep?.('full');
+  await speakBritish(wordObj.tts || wordObj.word, { rate: speechRate, pitch: 1.05, _keepToken: true });
+  if (myToken === speechSequenceToken) onStep?.('done');
 }
 
 /**
@@ -321,7 +397,6 @@ export async function speakPhonicSound(sound, mode = 'sound-word') {
   await speakBritish(sound.ttsSound, { rate: soundRate, pitch: 1.06, _keepToken: true });
   if (myToken !== speechSequenceToken) return;
 
-  // Real pause so iPad Safari never rushes the phonic sound into the example word
   const pauseMs = speechRate <= 0.65 ? 420 : 300;
   await new Promise((r) => setTimeout(r, pauseMs));
   if (myToken !== speechSequenceToken) return;

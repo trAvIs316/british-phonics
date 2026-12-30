@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0, user-scalable=no">
-  <meta name="description" content="A simple, joyful British English phonics learning app designed for children on iPad — with 44 sounds, 10 illustrated words per sound, picture and text-only listening quizzes, adjustable speed, and a learning checklist.">
+  <meta name="description" content="A joyful British English phonics learning app for iPad — 44 sounds, 880 words (20 per sound) with 1/2/3/4 syllable breakdowns, syllable-by-syllable pronunciation, text-only hard listening quizzes, adjustable speed, and a learning checklist.">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Phonics UK">
@@ -131,7 +131,7 @@
         <div class="view-banner">
           <div>
             <h2 id="sounds-heading" class="section-heading">Tap any sound to hear it</h2>
-            <p class="section-lead">Listen in a clear British female accent, then tap <strong>Practice 10 Words</strong> to quiz any sound.</p>
+            <p class="section-lead">Listen in a clear British female accent, then tap <strong>Practice 20 Words</strong> to learn syllables and quiz any sound.</p>
           </div>
           <div class="group-filters" role="tablist" aria-label="Sound categories">
             <button type="button" class="filter-chip is-active" data-group="all">All (44)</button>
@@ -141,7 +141,7 @@
           </div>
         </div>
 
-        <!-- Live Sound Preview Strip (appears/updates whenever she taps a sound) -->
+        <!-- Live Sound Preview Strip -->
         <div class="active-sound-bar" id="active-sound-bar">
           <div class="active-sound-left">
             <button type="button" class="active-sound-badge" id="bar-replay-btn" aria-label="Hear sound again">
@@ -154,12 +154,12 @@
                 <span class="active-ipa" id="bar-ipa">/æ/</span>
                 <span class="active-learnt-tag" id="bar-learnt-tag" hidden>✓ Learnt</span>
               </div>
-              <p class="active-sound-example" id="bar-example">e.g. <strong>apple</strong> 🍎 · 10 practice words ready</p>
+              <p class="active-sound-example" id="bar-example">e.g. <strong>apple</strong> 🍎 · 20 practice words ready</p>
             </div>
           </div>
           <div class="active-sound-actions">
             <button type="button" class="btn btn-soft" id="bar-hear-example">Hear “apple”</button>
-            <button type="button" class="btn btn-primary" id="bar-practice-btn">Practice 10 Words →</button>
+            <button type="button" class="btn btn-primary" id="bar-practice-btn">Practice 20 Words →</button>
           </div>
         </div>
 
@@ -167,7 +167,7 @@
         <div class="sounds-container" id="sounds-container"></div>
       </section>
 
-      <!-- VIEW 2: LEARN & QUIZ (ONE SOUND AT A TIME, 10 WORDS) -->
+      <!-- VIEW 2: LEARN & QUIZ (ONE SOUND AT A TIME, 20 WORDS + SYLLABLES) -->
       <section class="view" id="view-quiz" aria-labelledby="quiz-heading" hidden>
         <!-- Top Sound Selector Ribbon -->
         <div class="lesson-topbar">
@@ -186,7 +186,7 @@
 
           <div class="lesson-mode-switch" role="tablist" aria-label="Lesson mode">
             <button type="button" class="mode-pill is-active" id="subtab-learn" data-lesson-mode="learn">
-              📖 10 Words
+              📖 20 Words
             </button>
             <button type="button" class="mode-pill" id="subtab-read-quiz" data-lesson-mode="read-quiz">
               🗣️ Say &amp; Check
@@ -226,38 +226,57 @@
               <h2 id="quiz-heading" class="hero-title">Long “oo” sound</h2>
               <span class="hero-ipa" id="hero-ipa">/uː/</span>
             </div>
-            <p class="hero-hint" id="hero-hint">As in “food” and “moon”. Tap each picture card below to practise all 10 words.</p>
+            <p class="hero-hint" id="hero-hint">As in “food”, “balloon”, and “kangaroo”. Tap any card to hear it, or tap 🧩 Sound Out to hear each syllable clearly.</p>
             <div class="hero-actions">
-              <button type="button" class="btn btn-soft" id="btn-read-all-10">▶ Read All 10 Words</button>
+              <button type="button" class="btn btn-soft" id="btn-read-all-words">▶ Read Shown Words</button>
               <button type="button" class="btn btn-primary" id="btn-start-quiz-cta">Start 10-Word Quiz →</button>
             </div>
           </div>
         </div>
 
-        <!-- SUB-MODE A: 10 WORDS FLASHCARD GRID -->
+        <!-- SUB-MODE A: 20 WORDS FLASHCARD GRID WITH SYLLABLE FILTERS -->
         <div class="lesson-panel" id="panel-learn">
+          <div class="syllable-toolbar">
+            <div class="group-filters" role="tablist" aria-label="Filter by syllable count" id="syllable-filters">
+              <button type="button" class="filter-chip is-active" data-syl-filter="all">All (20)</button>
+              <button type="button" class="filter-chip" data-syl-filter="1">● 1 Syllable</button>
+              <button type="button" class="filter-chip" data-syl-filter="2">●● 2 Syllables</button>
+              <button type="button" class="filter-chip" data-syl-filter="3+">●●● 3+ Syllables</button>
+            </div>
+            <label class="mini-switch">
+              <input type="checkbox" id="toggle-show-syllables" checked>
+              <span>Show syllable splits (bal · loon)</span>
+            </label>
+          </div>
           <div class="words-grid" id="words-grid"></div>
         </div>
 
-        <!-- SUB-MODE B: SAY & CHECK QUIZ (Parent tests pronunciation on all 10 words) -->
+        <!-- SUB-MODE B: SAY & CHECK QUIZ (10 non-repeating words + interactive syllables) -->
         <div class="lesson-panel" id="panel-read-quiz" hidden>
           <div class="quiz-stage">
             <div class="quiz-progress-row">
               <div class="quiz-dots" id="read-quiz-dots" aria-label="Quiz progress"></div>
-              <span class="quiz-counter" id="read-quiz-counter">Word 1 of 10</span>
+              <div class="quiz-right-meta">
+                <span class="fresh-pool-badge" id="read-pool-badge">10 of 20 words</span>
+                <span class="quiz-counter" id="read-quiz-counter">Word 1 of 10</span>
+              </div>
             </div>
 
             <div class="flashcard-stage" id="read-flashcard">
-              <div class="flashcard-illustration" id="read-card-icon" aria-hidden="true">🍽️</div>
-              <div class="flashcard-word" id="read-card-word">f<mark>oo</mark>d</div>
-              <p class="flashcard-prompt">Ask her to read this word aloud, then tap to check the British pronunciation.</p>
+              <div class="syl-count-pill" id="read-syl-badge">●● 2 Syllables</div>
+              <div class="flashcard-illustration" id="read-card-icon" aria-hidden="true">🎈</div>
+              <div class="flashcard-syllables" id="read-card-syllables" aria-label="Syllable breakdown"></div>
+              <p class="flashcard-prompt" id="read-card-prompt">Tap any syllable block to sound it out, or ask her to read the full word aloud first.</p>
 
               <div class="flashcard-audio-row">
                 <button type="button" class="btn btn-audio-lg" id="btn-read-hear-word">
-                  🔊 Hear British Answer
+                  🔊 Hear Full Word
+                </button>
+                <button type="button" class="btn btn-syllable-play" id="btn-read-sound-out">
+                  🧩 Sound Out Syllables
                 </button>
                 <button type="button" class="btn btn-soft" id="btn-read-hear-sound">
-                  <span>Hear “<span id="read-hint-grapheme">oo</span>” sound</span>
+                  <span>Hear “<span id="read-hint-grapheme">oo</span>”</span>
                 </button>
               </div>
 
@@ -275,12 +294,13 @@
           </div>
         </div>
 
-        <!-- SUB-MODE C: LISTEN & TAP QUIZ (Pictures + Words) -->
+        <!-- SUB-MODE C: LISTEN & TAP QUIZ (Pictures + Words, 10 non-repeating words) -->
         <div class="lesson-panel" id="panel-listen-quiz" hidden>
           <div class="quiz-stage">
             <div class="quiz-progress-row">
               <div class="quiz-dots" id="listen-quiz-dots" aria-label="Quiz progress"></div>
               <div class="quiz-right-meta">
+                <span class="fresh-pool-badge" id="listen-pool-badge">10 of 20 words</span>
                 <label class="mini-switch">
                   <input type="checkbox" id="toggle-hide-words">
                   <span>Pictures only</span>
@@ -294,6 +314,9 @@
                 <button type="button" class="btn btn-audio-xl" id="btn-listen-replay">
                   <span class="audio-pulse" aria-hidden="true">🔊</span>
                   <span>Tap to Listen</span>
+                </button>
+                <button type="button" class="btn btn-syllable-play" id="btn-listen-sound-out">
+                  🧩 By Syllables
                 </button>
                 <button type="button" class="btn btn-soft" id="btn-listen-slower">
                   🐢 Slower
@@ -316,8 +339,12 @@
               <div class="quiz-right-meta">
                 <span class="hard-mode-badge">Challenge · Text Only</span>
                 <label class="mini-switch">
+                  <input type="checkbox" id="toggle-hard-syllables">
+                  <span>Show syllables</span>
+                </label>
+                <label class="mini-switch">
                   <input type="checkbox" id="toggle-hide-highlight">
-                  <span>Hide sound highlight</span>
+                  <span>Hide highlight</span>
                 </label>
                 <span class="quiz-counter" id="word-listen-counter">Word 1 of 10</span>
               </div>
@@ -328,6 +355,9 @@
                 <button type="button" class="btn btn-audio-xl" id="btn-word-listen-replay">
                   <span class="audio-pulse" aria-hidden="true">🔊</span>
                   <span>Tap to Listen</span>
+                </button>
+                <button type="button" class="btn btn-syllable-play" id="btn-word-listen-sound-out">
+                  🧩 By Syllables
                 </button>
                 <button type="button" class="btn btn-soft" id="btn-word-listen-slower">
                   🐢 Hear Slower
@@ -384,11 +414,15 @@
             <span class="quiz-counter" id="review-counter">Word 1 of 10</span>
           </div>
           <div class="flashcard-stage" id="review-flashcard">
-            <div class="review-sound-pill" id="review-sound-pill">Sound: oo</div>
+            <div class="review-pill-row">
+              <span class="review-sound-pill" id="review-sound-pill">Sound: oo</span>
+              <span class="syl-count-pill" id="review-syl-badge">●● 2 Syllables</span>
+            </div>
             <div class="flashcard-illustration" id="review-card-icon" aria-hidden="true">🍽️</div>
-            <div class="flashcard-word" id="review-card-word">f<mark>oo</mark>d</div>
+            <div class="flashcard-syllables" id="review-card-syllables"></div>
             <div class="flashcard-audio-row">
               <button type="button" class="btn btn-audio-lg" id="btn-review-hear">🔊 Hear British Word</button>
+              <button type="button" class="btn btn-syllable-play" id="btn-review-sound-out">🧩 Sound Out Syllables</button>
             </div>
             <div class="flashcard-grade-row">
               <button type="button" class="btn btn-try-again" id="btn-review-needs-work">↻ Needs Practice</button>

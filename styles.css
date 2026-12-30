@@ -1828,6 +1828,222 @@ h1, h2, h3, p {
 }
 
 /* ==========================================================================
+   Syllable Breakdown, Clickable Syllable Blocks & Anti-Repeat Pool Badges
+   ========================================================================== */
+
+.syllable-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+
+.word-card {
+  position: relative;
+  padding-top: 28px;
+}
+
+.word-syl-tag {
+  position: absolute;
+  top: 9px;
+  right: 10px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  letter-spacing: 0.01em;
+}
+
+.syl-tag-1 {
+  background: #FFF3EF;
+  color: #C2410C;
+  border: 1px solid #F7CFC4;
+}
+
+.syl-tag-2 {
+  background: #EEFAF8;
+  color: #0F766E;
+  border: 1px solid #BFE6E1;
+}
+
+.syl-tag-3 {
+  background: #FFF9EB;
+  color: #B45309;
+  border: 1px solid #F7DFA4;
+}
+
+.syl-tag-4 {
+  background: #EFF6FF;
+  color: #1D4ED8;
+  border: 1px solid #BFDBFE;
+}
+
+.word-text {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 2px;
+  line-height: 1.25;
+}
+
+.syl-seg {
+  display: inline-block;
+  padding: 1px 5px;
+  border-radius: 8px;
+  transition: transform 0.16s ease, background-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.syl-seg.syl-c-0 { background: rgba(224, 109, 83, 0.11); }
+.syl-seg.syl-c-1 { background: rgba(29, 138, 130, 0.12); }
+.syl-seg.syl-c-2 { background: rgba(212, 136, 6, 0.13); }
+.syl-seg.syl-c-3 { background: rgba(37, 99, 235, 0.11); }
+
+.syl-seg.is-active-syl {
+  background: #FDE68A !important;
+  color: #78350F;
+  transform: scale(1.14);
+  box-shadow: 0 2px 8px rgba(245, 158, 11, 0.35);
+}
+
+.syl-dot {
+  color: #94A3B8;
+  font-weight: 800;
+  margin: 0 1px;
+}
+
+.word-syl-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 12px;
+  min-height: 34px;
+  border-radius: var(--radius-pill);
+  background: #EEF2FF;
+  color: #3730A3;
+  border: 1.5px solid #C7D2FE;
+  font-family: var(--font-body);
+  font-size: 0.8rem;
+  font-weight: 800;
+  transition: transform 0.12s ease, background-color 0.15s ease;
+}
+
+.word-syl-btn:active {
+  transform: scale(0.95);
+}
+
+.btn-syllable-play {
+  background: #EEF2FF;
+  color: #3730A3;
+  border: 2px solid #A5B4FC;
+  box-shadow: 0 4px 0 #818CF8;
+  min-height: 52px;
+  padding: 10px 20px;
+  font-size: 1rem;
+}
+
+.syl-count-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-display);
+  font-size: 0.96rem;
+  font-weight: 600;
+  padding: 5px 16px;
+  border-radius: var(--radius-pill);
+  margin-bottom: 10px;
+}
+
+.review-pill-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.review-pill-row .review-sound-pill,
+.review-pill-row .syl-count-pill {
+  margin-bottom: 0;
+}
+
+.fresh-pool-badge {
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: #0F766E;
+  background: #EEFAF8;
+  border: 1px solid #BFE6E1;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+}
+
+/* Interactive Big Syllable Blocks on Flashcards */
+.flashcard-syllables {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.syl-block {
+  font-family: var(--font-display);
+  font-size: 2.75rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--ink-primary);
+  padding: 8px 18px;
+  min-height: 70px;
+  border-radius: 18px;
+  border: 2.5px solid var(--border-subtle);
+  background: var(--bg-page);
+  box-shadow: 0 4px 0 rgba(30, 41, 59, 0.09);
+  transition: transform 0.14s ease, background-color 0.15s ease, border-color 0.15s ease;
+  user-select: none;
+}
+
+.syl-block.syl-c-0 { background: #FFF7F4; border-color: #F7CFC4; }
+.syl-block.syl-c-1 { background: #F0FBF9; border-color: #BFE6E1; }
+.syl-block.syl-c-2 { background: #FFFBEB; border-color: #F7DFA4; }
+.syl-block.syl-c-3 { background: #EFF6FF; border-color: #BFDBFE; }
+
+.syl-block mark {
+  background: #FDE68A;
+  color: #92400E;
+  padding: 0 4px;
+  border-radius: 8px;
+}
+
+.syl-block:active {
+  transform: translateY(3px);
+}
+
+.syl-block.is-active-syl {
+  background: #FEF3C7 !important;
+  border-color: #F59E0B !important;
+  transform: scale(1.1);
+  box-shadow: 0 6px 16px rgba(245, 158, 11, 0.28);
+}
+
+.syl-block.is-full-blend {
+  background: var(--success-bg) !important;
+  border-color: var(--success) !important;
+  transform: scale(1.04);
+}
+
+.syl-big-dot {
+  font-family: var(--font-display);
+  font-size: 2.2rem;
+  font-weight: 700;
+  color: #94A3B8;
+  user-select: none;
+}
+
+/* ==========================================================================
    Responsive Breakpoints (iPad Landscape, iPad Portrait, Smaller Tablets)
    ========================================================================== */
 

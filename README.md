@@ -4,15 +4,15 @@ A simple, kid-friendly British English phonics learning web app designed for iPa
 
 ## Features
 
-1. **All Sounds Summary (44 British Phonics Sounds)**
+1. **All Sounds Summary (44 British Phonics Sounds · 880 Words Total)**
    - **26 Alphabet Sounds (A–Z)**, **6 Consonant Digraphs** (`sh`, `ch`, `th`, `ng`, `wh`, `ph`), and **12 Vowel Sounds** (including long `oo` as in *food*, short `oo` as in *book*, `ee`, `ea`, `ai`, `oa`, `igh`, `ar`, `or`, `ow`, `oi/oy`, `ur`).
    - Tap any sound tile to hear clear **British English female (`en-GB`)** pronunciation, with a multi-level **Speech Speed** selector (`0.5x`, `0.65x`, `0.8x`, `1.0x`, plus a fine-tune slider) and a UK female voice picker.
-2. **Learn & Quiz (One Sound at a Time — 10 Illustrated Words Each)**
-   - Every single sound includes **10 curated British English words** with clear icons and highlighted target letters (for example, long `oo`: *food, moon, spoon, boot, zoo, pool, broom, tooth, balloon, goose*).
-   - **10 Words Flashcards**: Tap any word to hear it or tap **Read All 10 Words**.
-   - **Say & Check Quiz**: Shows the picture and word so she can pronounce it aloud, then tap **Hear British Answer** to check and record her progress across all 10 words.
-   - **Listen (Pictures) Quiz**: Independent iPad audio quiz where she listens to the British pronunciation and taps the matching picture (with an optional *Pictures only* mode).
-   - **Words Only Quiz (Hard)**: Higher-difficulty listening quiz with **no pictures at all** — English text words only (plus an optional *Hide sound highlight* toggle and *Hear Slower* button).
+2. **Learn & Quiz (One Sound at a Time — 20 Words Each with 1/2/3/4 Syllables)**
+   - Every single sound includes **20 curated British English words** with explicit **1, 2, 3, and 4-syllable splits** (`bal · loon`, `kan · ga · roo`, `el · e · phant`), colour-coded syllable blocks, and **syllable-by-syllable pronunciation (`🧩 Sound Out`)**.
+   - **Smart Non-Repeating Quizzes**: Each quiz draws 10 fresh unseen words from the 20-word bank, so doing two rounds in a row has **zero repeated words**.
+   - **Say & Check Quiz**: Interactive clickable syllable blocks + `🧩 Sound Out Syllables` + `🔊 Hear Full Word`.
+   - **Listen (Pictures) Quiz**: Independent iPad audio quiz where she listens to the British pronunciation and taps the matching picture (with optional *Pictures only* and *By Syllables* controls).
+   - **Words Only Quiz (Hard)**: Higher-difficulty listening quiz with **no pictures at all** — English text words only (with optional *Show syllables* and *Hide highlight* switches).
 3. **Progress Checklist & Parent Review Test**
    - Checkbox list of all 44 sounds (saved automatically in the iPad's browser `localStorage`, along with learnt dates and best quiz scores).
    - **Test Her on Learnt Sounds**: Pulls a mixed quiz exclusively from the sounds she has already ticked off (with an optional *Text only* toggle), so you can test her retention after a while.
